@@ -23,6 +23,17 @@ if (version_compare(PHP_VERSION, $minPhpVersion, '<')) {
     exit(1);
 }
 
+if (! extension_loaded('intl') || ! class_exists('Locale', false)) {
+    http_response_code(500);
+    header('Content-Type: text/plain; charset=UTF-8');
+    exit(
+        "SolqamTech: PHP intl is OFF for this domain.\n" .
+        'PHP version now: ' . PHP_VERSION . "\n" .
+        "cPanel → MultiPHP Manager → tick solqamtech.com → PHP 8.2 [Secured] (alt-php82) → Apply.\n" .
+        'Then PHP Selector → tick intl → Apply.'
+    );
+}
+
 /*
  *---------------------------------------------------------------
  * SET THE CURRENT DIRECTORY

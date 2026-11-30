@@ -204,10 +204,21 @@ class App extends BaseConfig
     {
         parent::__construct();
 
-        if ($this->isLocalHost()) {
-            $this->baseURL = 'http://localhost/Solqam/public/';
-            $this->forceGlobalSecureRequests = false;
+        if (! $this->isLocalHost()) {
+            return;
         }
+
+        $this->forceGlobalSecureRequests = false;
+
+        $hostHeader = strtolower((string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+        if (str_contains($hostHeader, ':')) {
+            $scheme = (! empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+            $this->baseURL = $scheme . '://' . $hostHeader . '/';
+
+            return;
+        }
+
+        $this->baseURL = 'http://localhost/Solqam/public/';
     }
 
     private function isLocalHost(): bool
