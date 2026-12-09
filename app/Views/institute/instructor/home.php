@@ -8,11 +8,25 @@
         <p class="inst-lede"><?= esc(t('institute.pageLedeInstructor')) ?></p>
     </div>
     <div class="inst-hero-actions">
+        <a class="btn btn-primary" href="<?= base_url('institute/instructor/courses') ?>"><?= esc(t('institute.myCourses')) ?></a>
         <a class="btn btn-ghost" href="<?= base_url('institute/instructor/work') ?>"><?= esc(t('institute.submissions')) ?></a>
         <a class="btn btn-ghost" href="<?= base_url('institute/library') ?>"><?= esc(t('institute.library')) ?></a>
-        <a class="btn btn-ghost" href="<?= base_url('institute/calendar.ics') ?>"><?= esc(t('institute.calendarIcs')) ?></a>
+        <a class="btn btn-ghost" href="<?= esc($site->whatsappUrl(t('whatsapp.teachCourse'))) ?>" target="_blank" rel="noopener"><?= esc(t('institute.messageAdminWhatsApp')) ?></a>
     </div>
 </header>
+<?php if (! empty($pendingPicks)): ?>
+<section class="inst-panel">
+    <h2><?= esc(t('institute.teachPicksPending')) ?></h2>
+    <ul class="inst-course-mini">
+        <?php foreach ($pendingPicks as $pick): ?>
+            <li>
+                <span><?= esc($pick['title'] ?? '') ?></span>
+                <span class="inst-hint"><?= esc(t('institute.statusPending')) ?></span>
+            </li>
+        <?php endforeach; ?>
+    </ul>
+</section>
+<?php endif; ?>
 <div class="inst-metrics">
     <article><strong><?= count($courses) ?></strong><span><?= esc(t('institute.myCourses')) ?></span></article>
     <article><strong><?= count($classes) ?></strong><span><?= esc(t('institute.upcomingClasses')) ?></span></article>
@@ -23,7 +37,7 @@
     <section class="inst-panel">
         <h2><?= esc(t('institute.myCourses')) ?></h2>
         <?php if ($courses === []): ?>
-            <p class="inst-empty"><?= esc(t('institute.emptyCourses')) ?></p>
+            <p class="inst-empty"><?= esc(t('institute.emptyCourses')) ?> <a href="<?= base_url('institute/instructor/courses') ?>"><?= esc(t('institute.requestTeachMore')) ?></a></p>
         <?php else: ?>
             <ul class="inst-course-mini">
                 <?php foreach ($courses as $course): ?>
@@ -40,6 +54,8 @@
         <h2><?= esc(t('institute.upcomingClasses')) ?></h2>
         <?php if ($classes === []): ?>
             <p class="inst-empty"><?= esc(t('institute.noClasses')) ?></p>
+            <p class="inst-hint"><?= esc(t('institute.instructorAskSchedule')) ?></p>
+            <p><a class="btn btn-ghost" href="<?= esc($site->whatsappUrl(t('whatsapp.teachCourse'))) ?>" target="_blank" rel="noopener"><?= esc(t('institute.messageAdminWhatsApp')) ?></a></p>
         <?php else: ?>
             <ul class="inst-agenda">
                 <?php foreach ($classes as $class): ?>

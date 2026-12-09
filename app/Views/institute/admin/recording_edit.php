@@ -8,9 +8,22 @@
     </div>
 </header>
 <section class="inst-card">
-    <video class="inst-player" controls preload="metadata"
-        src="<?= base_url('institute/recordings/' . $recording['id'] . '/play') ?>#t=<?= (int) $recording['trim_start'] ?><?= $recording['trim_end'] !== null ? ',' . (int) $recording['trim_end'] : '' ?>">
+    <video class="inst-player" controls preload="metadata" playsinline
+        src="<?= admin_url('recordings/' . $recording['id'] . '/play') ?>#t=<?= (int) $recording['trim_start'] ?><?= $recording['trim_end'] !== null ? ',' . (int) $recording['trim_end'] : '' ?>">
     </video>
+    <p class="inst-hint"><?= esc(t('institute.recordingPlayHint')) ?></p>
+    <p class="inst-hero-actions" style="margin:12px 0 20px;display:flex;flex-wrap:wrap;gap:10px">
+        <a class="btn btn-primary" href="<?= admin_url('recordings/' . $recording['id'] . '/download') ?>"><?= esc(t('institute.downloadVideoFile')) ?></a>
+        <?php if (($recording['visibility'] ?? '') !== 'enrolled'): ?>
+            <form method="post" action="<?= admin_url('recordings/' . $recording['id'] . '/share') ?>" style="display:inline">
+                <?= csrf_field() ?>
+                <button class="btn btn-ghost" type="submit"><?= esc(t('institute.shareRecordingClass')) ?></button>
+            </form>
+        <?php else: ?>
+            <span class="inst-hint"><?= esc(t('institute.recordingAlreadyShared')) ?></span>
+        <?php endif; ?>
+    </p>
+    <p class="inst-hint"><?= esc(t('institute.recordingShareHint')) ?></p>
     <form method="post" action="<?= admin_url('recordings/' . $recording['id']) ?>" class="inst-form">
         <?= csrf_field() ?>
         <label><?= esc(t('institute.courseTitle')) ?>
@@ -27,8 +40,9 @@
         </label>
         <label><?= esc(t('institute.visibility')) ?>
             <select name="visibility">
-                <option value="enrolled" <?= $recording['visibility'] === 'enrolled' ? 'selected' : '' ?>><?= esc(t('institute.visEnrolled')) ?></option>
-                <option value="admin" <?= $recording['visibility'] === 'admin' ? 'selected' : '' ?>><?= esc(t('institute.visAdmin')) ?></option>
+                <option value="admin" <?= old('visibility', $recording['visibility']) === 'admin' ? 'selected' : '' ?>><?= esc(t('institute.visAdmin')) ?></option>
+                <option value="enrolled" <?= old('visibility', $recording['visibility']) === 'enrolled' ? 'selected' : '' ?>><?= esc(t('institute.visEnrolled')) ?></option>
+                <option value="private" <?= old('visibility', $recording['visibility']) === 'private' ? 'selected' : '' ?>><?= esc(t('institute.visPrivate')) ?></option>
             </select>
         </label>
         <button class="btn btn-primary" type="submit"><?= esc(t('institute.save')) ?></button>

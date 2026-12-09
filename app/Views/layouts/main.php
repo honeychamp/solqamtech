@@ -33,6 +33,7 @@
     <span class="fx-orb fx-orb-a"></span>
     <span class="fx-orb fx-orb-b"></span>
 </div>
+<?= $this->include('partials/pointer_glow') ?>
 <div class="scroll-progress" aria-hidden="true"></div>
 <a class="skip" href="#content"><?= esc(t('skip')) ?></a>
 <?= $this->include('partials/header') ?>

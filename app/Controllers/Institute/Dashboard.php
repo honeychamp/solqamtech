@@ -7,6 +7,7 @@ use App\Models\InstituteAssignmentModel;
 use App\Models\InstituteAttendanceModel;
 use App\Models\InstituteClassModel;
 use App\Models\InstituteCourseModel;
+use App\Models\InstituteCoursePickModel;
 use App\Models\InstituteEnrollmentModel;
 use App\Models\InstituteRecordingModel;
 use App\Models\InstituteSubmissionModel;
@@ -26,7 +27,15 @@ class Dashboard extends BaseInstituteController
         }
 
         if (! $this->isApproved($me)) {
+            $kind  = ($me['role'] ?? '') === 'instructor' ? 'teach' : 'learn';
+            $picks = model(InstituteCoursePickModel::class)->forUser((int) $me['id'], $kind);
+            if ($kind === 'learn' && $picks === []) {
+                $picks = model(InstituteEnrollmentModel::class)->coursesForStudent((int) $me['id']);
+            }
+
             return $this->instituteView('waiting', [
+                'picks' => $picks,
+                'kind'  => $kind,
                 'title' => t('institute.waitingTitle'),
             ]);
         }
@@ -58,13 +67,21 @@ class Dashboard extends BaseInstituteController
 
             $due = $ids === [] ? [] : model(InstituteAssignmentModel::class)->forCourses($ids);
 
+            $picks = model(InstituteCoursePickModel::class)->forUser((int) $me['id'], 'teach');
+            $assignedIds = [];
+            foreach ($courses as $course) {
+                $assignedIds[(int) $course['id']] = true;
+            }
+            $pendingPicks = array_values(array_filter($picks, static fn ($p) => empty($assignedIds[(int) $p['course_id']])));
+
             return $this->instituteView('instructor/home', [
-                'courses' => $courses,
-                'classes' => $classes,
-                'recaps'  => $recaps,
-                'counts'  => $counts,
-                'dueN'    => count($due),
-                'title'   => t('institute.instructorHome'),
+                'courses'      => $courses,
+                'classes'      => $classes,
+                'recaps'       => $recaps,
+                'counts'       => $counts,
+                'dueN'         => count($due),
+                'pendingPicks' => $pendingPicks,
+                'title'        => t('institute.instructorHome'),
             ]);
         }
 
@@ -111,16 +128,24 @@ class Dashboard extends BaseInstituteController
         }
 
         $recordings = [];
+        $uid = (int) $me['id'];
+        $recQ = model(InstituteRecordingModel::class)
+            ->select('institute_recordings.*, institute_classes.title AS class_title, institute_courses.title AS course_title')
+            ->join('institute_classes', 'institute_classes.id = institute_recordings.class_id')
+            ->join('institute_courses', 'institute_courses.id = institute_classes.course_id')
+            ->groupStart()
+                ->where('institute_recordings.uploader_id', $uid)
+                ->orGroupStart()
+                    ->where('institute_recordings.visibility', 'enrolled');
         if ($ids !== []) {
-            $recordings = model(InstituteRecordingModel::class)
-                ->select('institute_recordings.*, institute_classes.title AS class_title, institute_courses.title AS course_title')
-                ->join('institute_classes', 'institute_classes.id = institute_recordings.class_id')
-                ->join('institute_courses', 'institute_courses.id = institute_classes.course_id')
-                ->whereIn('institute_courses.id', $ids)
-                ->where('visibility', 'enrolled')
-                ->orderBy('institute_recordings.created_at', 'DESC')
-                ->findAll(4);
+            $recQ->whereIn('institute_courses.id', $ids);
+        } else {
+            $recQ->where('institute_courses.id', 0); // no shared course clips
         }
+        $recordings = $recQ->groupEnd()
+            ->groupEnd()
+            ->orderBy('institute_recordings.created_at', 'DESC')
+            ->findAll(6);
 
         $notes = model(InstituteAnnouncementModel::class);
         if ($ids !== []) {
@@ -164,6 +189,19 @@ class Dashboard extends BaseInstituteController
             $overall = (int) round(array_sum(array_column($desks, 'pct')) / count($desks));
         }
 
+        $enrolledIds = [];
+        foreach ($courses as $course) {
+            $enrolledIds[(int) $course['id']] = true;
+        }
+        $moreCourses = [];
+        if (inst_admission_open()) {
+            foreach (model(InstituteCourseModel::class)->published() as $course) {
+                if (empty($enrolledIds[(int) $course['id']])) {
+                    $moreCourses[] = $course;
+                }
+            }
+        }
+
         return $this->instituteView('student/home', [
             'courses'       => $courses,
             'classes'       => $classes,
@@ -176,6 +214,7 @@ class Dashboard extends BaseInstituteController
             'desks'         => $desks,
             'week'          => $week,
             'overall'       => $overall,
+            'moreCourses'   => $moreCourses,
             'title'         => t('institute.studentHome'),
         ]);
     }

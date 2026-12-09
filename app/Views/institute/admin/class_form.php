@@ -21,10 +21,20 @@
         <label><?= esc(t('institute.course')) ?>
             <select name="course_id" required>
                 <?php foreach ($courses as $course): ?>
-                    <option value="<?= (int) $course['id'] ?>" <?= (int) old('course_id', $class['course_id'] ?? 0) === (int) $course['id'] ? 'selected' : '' ?>><?= esc($course['title']) ?></option>
+                    <?php
+                        $hasTeacher = (int) ($course['instructor_id'] ?? 0) > 0;
+                        $label = $course['title'];
+                        if ($hasTeacher && ! empty($course['instructor_name'])) {
+                            $label .= ' · ' . $course['instructor_name'];
+                        } elseif (! $hasTeacher) {
+                            $label .= ' · ' . t('institute.noInstructorAssigned');
+                        }
+                    ?>
+                    <option value="<?= (int) $course['id'] ?>" <?= (int) old('course_id', $class['course_id'] ?? 0) === (int) $course['id'] ? 'selected' : '' ?> <?= $hasTeacher ? '' : 'disabled' ?>><?= esc($label) ?></option>
                 <?php endforeach; ?>
             </select>
         </label>
+        <p class="inst-hint"><?= esc(t('institute.classNeedsInstructorHint')) ?></p>
         <label><?= esc(t('institute.classTitle')) ?>
             <input type="text" name="title" required value="<?= esc(old('title', $class['title'] ?? '')) ?>">
         </label>

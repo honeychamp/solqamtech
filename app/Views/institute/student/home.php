@@ -69,7 +69,7 @@
     <section class="inst-panel">
         <h2><?= esc(t('institute.myCourses')) ?></h2>
         <?php if ($courses === []): ?>
-            <p class="inst-empty"><?= esc(t('institute.noEnrollments')) ?> <a href="<?= base_url('institute') ?>"><?= esc(t('institute.catalog')) ?></a></p>
+            <p class="inst-empty"><?= esc(t('institute.enrollFirstHint')) ?> <a href="<?= base_url('institute') ?>"><?= esc(t('institute.catalog')) ?></a></p>
         <?php else: ?>
             <ul class="inst-desk-list">
                 <?php foreach ($courses as $course): ?>
@@ -101,7 +101,7 @@
     <section class="inst-panel">
         <h2><?= esc(t('institute.upcomingClasses')) ?></h2>
         <?php if ($classes === []): ?>
-            <p class="inst-hint"><?= esc(t('institute.emptyHint')) ?></p>
+            <p class="inst-hint"><?= esc($courses === [] ? t('institute.enrollFirstHint') : t('institute.emptyHint')) ?></p>
         <?php else: ?>
             <ul class="inst-agenda">
                 <?php foreach ($classes as $class): ?>
@@ -151,6 +151,27 @@
                     <span><?= esc(inst_when($class['starts_at'])) ?></span>
                 </div>
                 <a class="btn btn-ghost" href="<?= base_url('institute/classroom/' . $class['id']) ?>"><?= esc(t('institute.recapH')) ?></a>
+            </li>
+        <?php endforeach; ?>
+    </ul>
+</section>
+<?php endif; ?>
+
+<?php if (! empty($moreCourses)): ?>
+<section class="inst-panel">
+    <h2><?= esc(t('institute.addCoursesLater')) ?></h2>
+    <p class="inst-hint"><?= esc(t('institute.addCoursesLaterHint')) ?></p>
+    <ul class="inst-desk-list">
+        <?php foreach ($moreCourses as $course): ?>
+            <li>
+                <a href="<?= base_url('institute/courses/' . $course['slug']) ?>">
+                    <strong><?= esc($course['title']) ?></strong>
+                    <span><?= esc($course['instructor_name'] ?: t('institute.noInstructorYet')) ?></span>
+                </a>
+                <form method="post" action="<?= base_url('institute/enroll/' . (int) $course['id']) ?>">
+                    <?= csrf_field() ?>
+                    <button class="btn btn-primary" type="submit"><?= esc(t('institute.enroll')) ?></button>
+                </form>
             </li>
         <?php endforeach; ?>
     </ul>

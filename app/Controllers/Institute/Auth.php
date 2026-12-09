@@ -3,6 +3,10 @@
 namespace App\Controllers\Institute;
 
 use App\Libraries\InstituteMail;
+use App\Libraries\InstituteNotify;
+use App\Models\InstituteCourseModel;
+use App\Models\InstituteCoursePickModel;
+use App\Models\InstituteEnrollmentModel;
 use App\Models\InstituteProfileModel;
 use App\Models\InstituteUserModel;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -20,7 +24,10 @@ class Auth extends BaseInstituteController
             return redirect()->to(base_url('institute/dashboard'));
         }
 
-        return $this->instituteView('auth/login');
+        return $this->instituteView('auth/login', [
+            'loginEmail' => (string) (session()->getFlashdata('login_email') ?? ''),
+            'title'      => t('institute.login'),
+        ]);
     }
 
     public function attempt(): RedirectResponse
@@ -78,7 +85,25 @@ class Auth extends BaseInstituteController
             return redirect()->to(base_url('institute/dashboard'));
         }
 
-        return $this->instituteView('auth/register');
+        $courses = model(InstituteCourseModel::class)->published();
+        $prefRole = strtolower(trim((string) $this->request->getGet('role')));
+        if (! in_array($prefRole, ['student', 'instructor'], true)) {
+            $prefRole = (string) old('role', 'student');
+        }
+        $prefCourses = $this->request->getGet('courses');
+        if (is_string($prefCourses) && $prefCourses !== '') {
+            $prefCourses = array_filter(array_map('intval', explode(',', $prefCourses)));
+        } elseif (! is_array($prefCourses)) {
+            $prefCourses = [];
+        }
+
+        return $this->instituteView('auth/register', [
+            'courses'           => $courses,
+            'teachableCourses'  => model(InstituteCourseModel::class)->publishedUnassigned(),
+            'prefRole'          => $prefRole,
+            'prefCourses'       => array_map('strval', $prefCourses),
+            'title'             => t('institute.register'),
+        ]);
     }
 
     public function store(): RedirectResponse
@@ -105,15 +130,49 @@ class Auth extends BaseInstituteController
             $rules['portfolio_url']  = 'permit_empty|max_length[240]';
         }
 
+        $registerUrl = base_url('institute/register?role=' . ($role === 'instructor' ? 'instructor' : 'student'));
+
         if (! $this->validate($rules)) {
-            return redirect()->to(base_url('institute/register'))->withInput()->with('errors', $this->validator->getErrors());
+            return redirect()->to($registerUrl)->withInput()->with('errors', $this->validator->getErrors());
+        }
+
+        $rawIds = $this->request->getPost('course_ids');
+        $rawIds = is_array($rawIds) ? $rawIds : [];
+        $courseIds = array_values(array_unique(array_filter(array_map('intval', $rawIds))));
+        if ($courseIds === []) {
+            return redirect()->to($registerUrl)->withInput()->with('errors', [
+                'course_ids' => t('institute.pickCoursesRequired'),
+            ]);
+        }
+
+        $coursesModel = model(InstituteCourseModel::class);
+        $validIds     = [];
+        if ($role === 'student') {
+            foreach ($coursesModel->published() as $course) {
+                $validIds[(int) $course['id']] = $course;
+            }
+        } else {
+            foreach ($coursesModel->publishedUnassigned() as $course) {
+                $validIds[(int) $course['id']] = $course;
+            }
+        }
+
+        $chosen = [];
+        foreach ($courseIds as $cid) {
+            if (! isset($validIds[$cid])) {
+                return redirect()->to($registerUrl)->withInput()->with('errors', [
+                    'course_ids' => t('institute.pickCoursesInvalid'),
+                ]);
+            }
+            $chosen[] = $cid;
         }
 
         $users = model(InstituteUserModel::class);
+        $email = strtolower(trim((string) $this->request->getPost('email')));
 
         $id = $users->insert([
             'name'          => trim((string) $this->request->getPost('name')),
-            'email'         => strtolower((string) $this->request->getPost('email')),
+            'email'         => $email,
             'password_hash' => password_hash((string) $this->request->getPost('password'), PASSWORD_DEFAULT),
             'role'          => $role,
             'status'        => 'pending',
@@ -132,18 +191,46 @@ class Auth extends BaseInstituteController
             'updated_at'     => date('Y-m-d H:i:s'),
         ]);
 
+        $picks = model(InstituteCoursePickModel::class);
+        if ($role === 'student') {
+            $picks->savePicks((int) $id, $chosen, 'learn');
+            $enroll = model(InstituteEnrollmentModel::class);
+            $now    = date('Y-m-d H:i:s');
+            foreach ($chosen as $courseId) {
+                if (! $enroll->isEnrolled($courseId, (int) $id)) {
+                    $enroll->insert([
+                        'course_id'  => $courseId,
+                        'student_id' => (int) $id,
+                        'created_at' => $now,
+                    ]);
+                }
+            }
+        } else {
+            $picks->savePicks((int) $id, $chosen, 'teach');
+            $titles = [];
+            foreach ($chosen as $courseId) {
+                $titles[] = (string) ($validIds[$courseId]['title'] ?? ('#' . $courseId));
+            }
+            (new InstituteNotify())->toAdmins(
+                'teach_request',
+                t('institute.teachRequestTitle'),
+                t('institute.teachRequestBody', [
+                    'name'    => trim((string) $this->request->getPost('name')),
+                    'courses' => implode(', ', $titles),
+                ]),
+                'admin/users/' . $id
+            );
+        }
+
         $user = $users->find($id);
         if (is_array($user)) {
             (new InstituteMail())->accountPending($user);
         }
 
-        session()->regenerate(true);
-        session()->set([
-            'institute_user_id' => (int) $id,
-            'institute_role'    => $role,
-        ]);
-
-        return redirect()->to(base_url('institute/dashboard'));
+        return redirect()
+            ->to(base_url('institute/login'))
+            ->with('success', t('institute.registeredPleaseLogin'))
+            ->with('login_email', $email);
     }
 
     public function logout(): RedirectResponse

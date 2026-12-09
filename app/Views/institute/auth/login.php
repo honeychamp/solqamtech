@@ -18,12 +18,13 @@
         <form method="post" action="<?= base_url('institute/login') ?>" class="inst-form">
             <?= csrf_field() ?>
             <label><?= esc(t('form.email')) ?>
-                <input type="email" name="email" required autocomplete="username" value="<?= esc(old('email')) ?>">
+                <input type="email" name="email" required autocomplete="username" value="<?= esc(old('email', $loginEmail ?? '')) ?>">
             </label>
             <?= view('institute/_password', ['autocomplete' => 'current-password']) ?>
             <button class="btn btn-primary" type="submit"><?= esc(t('institute.login')) ?></button>
         </form>
-        <p class="inst-auth-switch"><a href="<?= base_url('institute/register') ?>"><?= esc(t('institute.needAccount')) ?></a></p>
+        <p class="inst-auth-switch"><a href="<?= base_url('institute/register?role=student') ?>"><?= esc(t('institute.needAccount')) ?></a></p>
+        <p class="inst-hint"><?= esc(t('institute.loginPendingHint')) ?></p>
     </section>
 </div>
 <?= $this->endSection() ?>

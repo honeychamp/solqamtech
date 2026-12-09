@@ -13,6 +13,7 @@ use App\Models\InstituteAssignmentModel;
 use App\Models\InstituteAttendanceModel;
 use App\Models\InstituteClassModel;
 use App\Models\InstituteCourseModel;
+use App\Models\InstituteCoursePickModel;
 use App\Models\InstituteEnrollmentModel;
 use App\Models\InstituteMaterialModel;
 use App\Models\InstituteModuleModel;
@@ -68,6 +69,8 @@ class Admin extends BaseInstituteController
             'upcoming' => $upcoming,
             'leads'    => (new LeadStore())->recent(6),
             'live'          => model(InstituteCourseModel::class)->published(),
+            'roster'        => $this->courseRoster(),
+            'teachQueue'    => $this->teachRequestQueue(),
             'announcements' => model(InstituteAnnouncementModel::class)->latest(8),
             'settings'      => (new InstituteStore())->read(),
             'title'         => t('institute.adminHome'),
@@ -82,8 +85,16 @@ class Admin extends BaseInstituteController
             $users->groupStart()->like('name', $q)->orLike('email', $q)->groupEnd();
         }
 
+        $list = $users->orderBy('created_at', 'DESC')->findAll(200);
+        $map  = $this->userCourseMap();
+        foreach ($list as &$user) {
+            $id = (int) ($user['id'] ?? 0);
+            $user['linked_courses'] = $map[$id] ?? [];
+        }
+        unset($user);
+
         return $this->instituteView('admin/users', [
-            'users' => $users->orderBy('created_at', 'DESC')->findAll(200),
+            'users' => $list,
             'q'     => $q,
             'title' => t('institute.manageUsers'),
         ]);
@@ -106,6 +117,16 @@ class Admin extends BaseInstituteController
         }
 
         $users->update($id, ['status' => $status]);
+        $flash = t('institute.userUpdated');
+        if ($status === 'active' && ($user['role'] ?? '') === 'instructor') {
+            $result = model(InstituteCoursePickModel::class)->assignTeachPicks($id);
+            if ($result['assigned'] !== []) {
+                $flash .= ' ' . t('institute.teachAssigned');
+            }
+            if ($result['blocked'] !== []) {
+                $flash .= ' ' . t('institute.teachBlocked', ['courses' => implode(', ', $result['blocked'])]);
+            }
+        }
         if ($status === 'active' && $user['status'] === 'pending') {
             (new InstituteMail())->accountApproved($user);
         }
@@ -115,16 +136,25 @@ class Admin extends BaseInstituteController
             ? $back
             : admin_url('users');
 
-        return redirect()->to($to)->with('success', t('institute.userUpdated'));
+        return redirect()->to($to)->with('success', $flash);
     }
 
     public function courses(): string
     {
         $courses = model(InstituteCourseModel::class)
-            ->select('institute_courses.*, institute_users.name AS instructor_name')
+            ->select('institute_courses.*, institute_users.name AS instructor_name, institute_users.email AS instructor_email')
             ->join('institute_users', 'institute_users.id = institute_courses.instructor_id', 'left')
             ->orderBy('institute_courses.created_at', 'DESC')
             ->findAll();
+
+        $counts = [];
+        foreach (db_connect()->table('institute_enrollments')->select('course_id, COUNT(*) AS student_count')->groupBy('course_id')->get()->getResultArray() as $row) {
+            $counts[(int) $row['course_id']] = (int) $row['student_count'];
+        }
+        foreach ($courses as &$course) {
+            $course['student_count'] = $counts[(int) $course['id']] ?? 0;
+        }
+        unset($course);
 
         return $this->instituteView('admin/courses', [
             'courses' => $courses,
@@ -249,7 +279,11 @@ class Admin extends BaseInstituteController
 
     public function createClass(): string
     {
-        $courses = model(InstituteCourseModel::class)->orderBy('title', 'ASC')->findAll();
+        $courses = model(InstituteCourseModel::class)
+            ->select('institute_courses.*, institute_users.name AS instructor_name')
+            ->join('institute_users', 'institute_users.id = institute_courses.instructor_id', 'left')
+            ->orderBy('institute_courses.title', 'ASC')
+            ->findAll();
 
         return $this->instituteView('admin/class_form', [
             'class'   => null,
@@ -276,6 +310,11 @@ class Admin extends BaseInstituteController
         if (! is_array($course)) {
             return redirect()->to(admin_url('classes/new'))->with('errors', ['form' => t('institute.forbidden')]);
         }
+        if ((int) ($course['instructor_id'] ?? 0) < 1) {
+            return redirect()->to(admin_url('classes/new'))->withInput()->with('errors', [
+                'course_id' => t('institute.classNeedsInstructor'),
+            ]);
+        }
 
         $startsAt = date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('starts_at')) ?: time());
         $endsAt   = $this->request->getPost('ends_at')
@@ -297,6 +336,10 @@ class Admin extends BaseInstituteController
         $note = new InstituteNotify();
         $when = inst_when($startsAt);
         foreach (model(InstituteEnrollmentModel::class)->studentsForCourse($courseId) as $student) {
+            $account = model(InstituteUserModel::class)->find((int) $student['id']);
+            if (! is_array($account) || ($account['status'] ?? '') !== 'active') {
+                continue;
+            }
             $mail->classReminder($student, $course['title'], $title, $startsAt, (int) $classId);
             $note->toUser(
                 (int) $student['id'],
@@ -373,9 +416,10 @@ class Admin extends BaseInstituteController
     public function enrollments(): string
     {
         $rows = db_connect()->table('institute_enrollments')
-            ->select('institute_enrollments.*, institute_users.name AS student_name, institute_users.email AS student_email, institute_courses.title AS course_title, institute_courses.slug AS course_slug')
+            ->select('institute_enrollments.*, institute_users.name AS student_name, institute_users.email AS student_email, institute_courses.title AS course_title, institute_courses.slug AS course_slug, instructors.name AS instructor_name, instructors.email AS instructor_email')
             ->join('institute_users', 'institute_users.id = institute_enrollments.student_id')
             ->join('institute_courses', 'institute_courses.id = institute_enrollments.course_id')
+            ->join('institute_users AS instructors', 'instructors.id = institute_courses.instructor_id', 'left')
             ->orderBy('institute_enrollments.created_at', 'DESC')
             ->get(200)
             ->getResultArray();
@@ -868,9 +912,37 @@ class Admin extends BaseInstituteController
             return redirect()->to(admin_url('users'));
         }
 
+        $linked    = [];
+        $teachPicks = [];
+        if (($user['role'] ?? '') === 'instructor') {
+            $linked = model(InstituteCourseModel::class)
+                ->select('institute_courses.id, institute_courses.title, institute_courses.slug, institute_courses.status')
+                ->where('instructor_id', $id)
+                ->orderBy('title', 'ASC')
+                ->findAll();
+            foreach ($linked as &$course) {
+                $course['student_count'] = model(InstituteEnrollmentModel::class)
+                    ->where('course_id', (int) $course['id'])
+                    ->countAllResults();
+            }
+            unset($course);
+            $teachPicks = model(InstituteCoursePickModel::class)->forUser($id, 'teach');
+        } elseif (($user['role'] ?? '') === 'student') {
+            $linked = db_connect()->table('institute_enrollments')
+                ->select('institute_enrollments.id AS enrollment_id, institute_enrollments.created_at AS enrolled_at, institute_courses.id, institute_courses.title, institute_courses.slug, institute_courses.status, instructors.name AS instructor_name')
+                ->join('institute_courses', 'institute_courses.id = institute_enrollments.course_id')
+                ->join('institute_users AS instructors', 'instructors.id = institute_courses.instructor_id', 'left')
+                ->where('institute_enrollments.student_id', $id)
+                ->orderBy('institute_courses.title', 'ASC')
+                ->get()
+                ->getResultArray();
+        }
+
         return $this->instituteView('admin/user', [
-            'user'  => $user,
-            'title' => $user['name'] . ' · ' . t('institute.manageUsers'),
+            'user'       => $user,
+            'linked'     => $linked,
+            'teachPicks' => $teachPicks,
+            'title'      => $user['name'] . ' · ' . t('institute.manageUsers'),
         ]);
     }
 
@@ -946,11 +1018,47 @@ class Admin extends BaseInstituteController
             return redirect()->to(admin_url('users/' . $id))->with('errors', ['form' => t('institute.instructorNotReady')]);
         }
 
+        $flash = t('institute.userUpdated');
+        if ($status === 'active' && ($user['role'] ?? '') === 'instructor') {
+            $result = model(InstituteCoursePickModel::class)->assignTeachPicks($id);
+            if ($result['assigned'] !== []) {
+                $flash .= ' ' . t('institute.teachAssigned');
+            }
+            if ($result['blocked'] !== []) {
+                $flash .= ' ' . t('institute.teachBlocked', ['courses' => implode(', ', $result['blocked'])]);
+            }
+        }
+
         if ($status === 'active' && $user['status'] === 'pending') {
             (new InstituteMail())->accountApproved($fresh);
         }
 
-        return redirect()->to(admin_url('users/' . $id))->with('success', t('institute.userUpdated'));
+        return redirect()->to(admin_url('users/' . $id))->with('success', $flash);
+    }
+
+    public function assignTeachPick(int $userId, int $courseId): RedirectResponse
+    {
+        $user = model(InstituteUserModel::class)->find($userId);
+        if (! is_array($user) || ($user['role'] ?? '') !== 'instructor' || ($user['status'] ?? '') !== 'active') {
+            return redirect()->to(admin_url('users'))->with('errors', ['form' => t('institute.forbidden')]);
+        }
+
+        $course = model(InstituteCourseModel::class)->find($courseId);
+        if (! is_array($course)) {
+            return redirect()->to(admin_url('users/' . $userId))->with('errors', ['form' => t('institute.courseMissing')]);
+        }
+
+        $current = (int) ($course['instructor_id'] ?? 0);
+        if ($current > 0 && $current !== $userId) {
+            return redirect()->to(admin_url('users/' . $userId))->with('errors', [
+                'form' => t('institute.teachBlocked', ['courses' => (string) $course['title']]),
+            ]);
+        }
+
+        model(InstituteCoursePickModel::class)->savePicks($userId, [$courseId], 'teach');
+        model(InstituteCourseModel::class)->update($courseId, ['instructor_id' => $userId]);
+
+        return redirect()->to(admin_url('users/' . $userId))->with('success', t('institute.teachAssigned'));
     }
 
     public function deleteUser(int $id): RedirectResponse
@@ -983,7 +1091,11 @@ class Admin extends BaseInstituteController
 
         return $this->instituteView('admin/class_form', [
             'class'   => $class,
-            'courses' => model(InstituteCourseModel::class)->orderBy('title', 'ASC')->findAll(),
+            'courses' => model(InstituteCourseModel::class)
+                ->select('institute_courses.*, institute_users.name AS instructor_name')
+                ->join('institute_users', 'institute_users.id = institute_courses.instructor_id', 'left')
+                ->orderBy('institute_courses.title', 'ASC')
+                ->findAll(),
             'title'   => t('institute.edit') . ' · ' . $class['title'],
         ]);
     }
@@ -1016,15 +1128,57 @@ class Admin extends BaseInstituteController
             ? date('Y-m-d H:i:s', strtotime((string) $this->request->getPost('ends_at')))
             : date('Y-m-d H:i:s', strtotime($startsAt . ' +90 minutes'));
 
+        $courseId = (int) $this->request->getPost('course_id');
+        $course   = model(InstituteCourseModel::class)->find($courseId);
+        if (! is_array($course) || ((int) ($course['instructor_id'] ?? 0) < 1 && $status !== 'cancelled')) {
+            return redirect()->to(admin_url('classes/' . $id . '/edit'))->withInput()->with('errors', [
+                'course_id' => t('institute.classNeedsInstructor'),
+            ]);
+        }
+
+        $wasLive = ($class['status'] ?? '') === 'live';
         model(InstituteClassModel::class)->update($id, [
-            'course_id' => (int) $this->request->getPost('course_id'),
+            'course_id'   => $courseId,
             'title'       => trim((string) $this->request->getPost('title')),
             'agenda'      => trim((string) $this->request->getPost('agenda')),
             'recap_notes' => trim((string) $this->request->getPost('recap_notes')),
             'starts_at'   => $startsAt,
-            'ends_at'   => $endsAt,
-            'status'    => $status,
+            'ends_at'     => $endsAt,
+            'status'      => $status,
         ]);
+
+        $fresh = model(InstituteClassModel::class)->withCourse($id);
+        if ($status === 'live' && ! $wasLive && is_array($fresh)) {
+            session()->set('auto_record_class', $id);
+            $when = inst_when($fresh['starts_at']);
+            $note = new InstituteNotify();
+            $note->toCourseStudents(
+                (int) $fresh['course_id'],
+                'live',
+                t('institute.classLiveTitle', ['class' => $fresh['title']]),
+                t('institute.classLiveBody', ['when' => $when, 'course' => (string) ($fresh['course_title'] ?? '')]),
+                'institute/classroom/' . $id
+            );
+            $note->toClassHosts(
+                $fresh,
+                'live',
+                t('institute.classLiveTitle', ['class' => $fresh['title']]),
+                t('institute.classLiveHostBody', ['when' => $when]),
+                'institute/classroom/' . $id
+            );
+        }
+        if ($status === 'ended' && is_array($fresh) && ($class['status'] ?? '') !== 'ended') {
+            session()->remove('auto_record_class');
+            if (empty($fresh['ends_at'])) {
+                model(InstituteClassModel::class)->update($id, ['ends_at' => date('Y-m-d H:i:s')]);
+                $fresh['ends_at'] = date('Y-m-d H:i:s');
+            }
+            $sheet = new \App\Libraries\ClassLectureSheet();
+            $built = $sheet->build($fresh);
+            if (is_array($built)) {
+                $sheet->notifyEveryone($fresh, $built['url']);
+            }
+        }
 
         return redirect()->to(admin_url('classes'))->with('success', t('institute.classUpdated'));
     }
@@ -1387,6 +1541,85 @@ class Admin extends BaseInstituteController
         return $id;
     }
 
+    /**
+     * Course → instructor → student count for the admin overview.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function courseRoster(): array
+    {
+        $rows = model(InstituteCourseModel::class)
+            ->select('institute_courses.id, institute_courses.title, institute_courses.slug, institute_courses.status, institute_courses.instructor_id, institute_users.name AS instructor_name, institute_users.email AS instructor_email')
+            ->join('institute_users', 'institute_users.id = institute_courses.instructor_id', 'left')
+            ->orderBy('institute_courses.title', 'ASC')
+            ->findAll();
+
+        $counts = [];
+        foreach (db_connect()->table('institute_enrollments')->select('course_id, COUNT(*) AS student_count')->groupBy('course_id')->get()->getResultArray() as $row) {
+            $counts[(int) $row['course_id']] = (int) $row['student_count'];
+        }
+
+        foreach ($rows as &$row) {
+            $row['student_count'] = $counts[(int) $row['id']] ?? 0;
+        }
+        unset($row);
+
+        return $rows;
+    }
+
+    /**
+     * Active instructors asking to teach courses that are still unassigned.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function teachRequestQueue(): array
+    {
+        return db_connect()->table('institute_course_picks')
+            ->select('institute_course_picks.id AS pick_id, institute_course_picks.user_id, institute_course_picks.course_id, institute_course_picks.created_at, institute_users.name AS instructor_name, institute_users.email AS instructor_email, institute_users.status AS instructor_status, institute_courses.title AS course_title, institute_courses.slug AS course_slug')
+            ->join('institute_users', 'institute_users.id = institute_course_picks.user_id')
+            ->join('institute_courses', 'institute_courses.id = institute_course_picks.course_id')
+            ->where('institute_course_picks.kind', 'teach')
+            ->where('institute_users.role', 'instructor')
+            ->groupStart()
+                ->where('institute_courses.instructor_id', null)
+                ->orWhere('institute_courses.instructor_id', 0)
+            ->groupEnd()
+            ->orderBy('institute_course_picks.created_at', 'DESC')
+            ->get(40)
+            ->getResultArray();
+    }
+
+    /**
+     * Map user id → short list of linked course titles (teaching or enrolled).
+     *
+     * @return array<int, list<string>>
+     */
+    private function userCourseMap(): array
+    {
+        $map = [];
+
+        foreach (db_connect()->table('institute_courses')->select('id, instructor_id, title')->get()->getResultArray() as $row) {
+            $instructorId = (int) ($row['instructor_id'] ?? 0);
+            if ($instructorId < 1) {
+                continue;
+            }
+            $map[$instructorId] ??= [];
+            $map[$instructorId][] = (string) $row['title'];
+        }
+
+        foreach (db_connect()->table('institute_enrollments')
+            ->select('institute_enrollments.student_id, institute_courses.title')
+            ->join('institute_courses', 'institute_courses.id = institute_enrollments.course_id')
+            ->get()
+            ->getResultArray() as $row) {
+            $studentId = (int) $row['student_id'];
+            $map[$studentId] ??= [];
+            $map[$studentId][] = (string) $row['title'];
+        }
+
+        return $map;
+    }
+
     public function recordings(): string
     {
         $rows = model(InstituteRecordingModel::class)
@@ -1397,9 +1630,49 @@ class Admin extends BaseInstituteController
             ->orderBy('institute_recordings.created_at', 'DESC')
             ->findAll(200);
 
+        $recordedClassIds = [];
+        foreach ($rows as $row) {
+            $recordedClassIds[(int) $row['class_id']] = true;
+        }
+
+        // Ended classes always produce a lecture Excel — show them even when no video clip uploaded
+        $sheets = db_connect()->table('institute_classes')
+            ->select('institute_classes.id, institute_classes.title, institute_classes.ends_at, institute_classes.status, institute_courses.title AS course_title')
+            ->join('institute_courses', 'institute_courses.id = institute_classes.course_id')
+            ->whereIn('institute_classes.status', ['ended', 'live'])
+            ->orderBy('institute_classes.ends_at', 'DESC')
+            ->orderBy('institute_classes.id', 'DESC')
+            ->get(80)
+            ->getResultArray();
+        $lectureSheets = [];
+        $sheetLib = new \App\Libraries\ClassLectureSheet();
+        foreach ($sheets as $class) {
+            $cid = (int) $class['id'];
+            $path = $sheetLib->latestForClass($cid);
+            if ($path === null && ($class['status'] ?? '') === 'ended') {
+                $full = model(InstituteClassModel::class)->withCourse($cid);
+                if (is_array($full)) {
+                    $built = $sheetLib->build($full);
+                    $path  = $built['path'] ?? null;
+                }
+            }
+            if ($path === null) {
+                continue;
+            }
+            $lectureSheets[] = [
+                'class_id'     => $cid,
+                'title'        => (string) $class['title'],
+                'course_title' => (string) ($class['course_title'] ?? ''),
+                'ended_at'     => (string) ($class['ends_at'] ?? ''),
+                'has_video'    => ! empty($recordedClassIds[$cid]),
+                'filename'     => basename($path),
+            ];
+        }
+
         return $this->instituteView('admin/recordings', [
-            'recordings' => $rows,
-            'title'      => t('institute.manageRecordings'),
+            'recordings'    => $rows,
+            'lectureSheets' => $lectureSheets,
+            'title'         => t('institute.manageRecordings'),
         ]);
     }
 
@@ -1431,11 +1704,12 @@ class Admin extends BaseInstituteController
             'notes'      => 'permit_empty|max_length[4000]',
             'trim_start' => 'permit_empty|integer',
             'trim_end'   => 'permit_empty|integer',
-            'visibility' => 'required|in_list[enrolled,admin]',
+            'visibility' => 'required|in_list[enrolled,admin,private]',
         ])) {
             return redirect()->to(admin_url('recordings/' . $id))->withInput()->with('errors', $this->validator->getErrors());
         }
 
+        $visibility = (string) $this->request->getPost('visibility');
         model(InstituteRecordingModel::class)->update($id, [
             'title'      => trim((string) $this->request->getPost('title')) ?: $row['original_name'],
             'notes'      => trim((string) $this->request->getPost('notes')),
@@ -1443,12 +1717,76 @@ class Admin extends BaseInstituteController
             'trim_end'   => $this->request->getPost('trim_end') === '' || $this->request->getPost('trim_end') === null
                 ? null
                 : max(0, (int) $this->request->getPost('trim_end')),
-            'visibility' => (string) $this->request->getPost('visibility'),
+            'visibility' => $visibility,
         ]);
 
         $this->tryFfmpegTrim($id);
 
         return redirect()->to(admin_url('recordings/' . $id))->with('success', t('institute.recordingUpdated'));
+    }
+
+    public function shareRecording(int $id): RedirectResponse
+    {
+        $row = model(InstituteRecordingModel::class)->find($id);
+        if (! is_array($row)) {
+            return redirect()->to(admin_url('recordings'));
+        }
+
+        $class = model(InstituteClassModel::class)->withCourse((int) $row['class_id']);
+        model(InstituteRecordingModel::class)->update($id, ['visibility' => 'enrolled']);
+
+        if (is_array($class)) {
+            $note  = new \App\Libraries\InstituteNotify();
+            $title = t('institute.recordingSharedTitle');
+            $body  = t('institute.recordingSharedBody', ['class' => (string) $class['title']]);
+            $note->toCourseStudents((int) $class['course_id'], 'recording', $title, $body, 'institute/recordings');
+            $instructorId = (int) ($class['instructor_id'] ?? 0);
+            if ($instructorId > 0) {
+                $note->toUser($instructorId, 'recording', $title, $body, 'institute/recordings', (int) $class['course_id']);
+            }
+        }
+
+        return redirect()->to(admin_url('recordings/' . $id))->with('success', t('institute.recordingShared'));
+    }
+
+    public function playRecording(int $id)
+    {
+        $row = model(InstituteRecordingModel::class)->find($id);
+        if (! is_array($row)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $path = $this->recordingsDir() . DIRECTORY_SEPARATOR . $row['filename'];
+        if (! is_file($path)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $media = new \App\Libraries\RecordingMedia();
+        $name  = $media->downloadName($row);
+
+        return $this->response->setHeader('Content-Type', $media->contentType($row))
+            ->setHeader('Content-Disposition', 'inline; filename="' . $name . '"')
+            ->setHeader('Accept-Ranges', 'bytes')
+            ->setHeader('Cache-Control', 'private, max-age=0, no-store')
+            ->setBody(file_get_contents($path));
+    }
+
+    public function downloadRecording(int $id)
+    {
+        $row = model(InstituteRecordingModel::class)->find($id);
+        if (! is_array($row)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $path = $this->recordingsDir() . DIRECTORY_SEPARATOR . $row['filename'];
+        if (! is_file($path)) {
+            throw \CodeIgniter\Exceptions\PageNotFoundException::forPageNotFound();
+        }
+
+        $media = new \App\Libraries\RecordingMedia();
+        $name  = $media->downloadName($row);
+
+        return $this->response->download($path, null)->setFileName($name);
     }
 
     public function deleteRecording(int $id): RedirectResponse

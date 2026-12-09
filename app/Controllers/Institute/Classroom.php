@@ -83,19 +83,31 @@ class Classroom extends BaseInstituteController
             'opensAt'       => $this->opensAt($class),
             'admitStatus'   => $admit,
             'awaitAdmit'    => ! $isMod && $admit !== 'admitted',
-            'autoRecord'    => $isMod && $phase === 'live' && (int) session('auto_record_class') === $id,
+            // Every live moderator must archive full lecture video+voice for admin
+            'autoRecord'    => $isMod && $phase === 'live',
             'title'         => $class['title'] . ' | ' . t('institute.title'),
         ]);
     }
 
-    public function start(int $id): RedirectResponse
+    public function start(int $id): RedirectResponse|ResponseInterface
     {
         $me    = $this->me();
         $class = model(InstituteClassModel::class)->withCourse($id);
+        $wantsJson = $this->request->isAJAX()
+            || str_contains(strtolower($this->request->getHeaderLine('Accept')), 'application/json');
+
         if (! $me || ! is_array($class) || ! $this->isModerator($me, $class)) {
+            if ($wantsJson) {
+                return $this->response->setStatusCode(403)->setJSON(['ok' => false, 'error' => t('institute.forbidden')]);
+            }
+
             return redirect()->to(base_url('institute/dashboard'))->with('errors', ['auth' => t('institute.forbidden')]);
         }
         if (inst_admission_open()) {
+            if ($wantsJson) {
+                return $this->response->setStatusCode(422)->setJSON(['ok' => false, 'error' => t('institute.admissionBlocksLive')]);
+            }
+
             return redirect()->to(base_url('institute/classroom/' . $id))->with('errors', ['form' => t('institute.admissionBlocksLive')]);
         }
 
@@ -119,6 +131,14 @@ class Classroom extends BaseInstituteController
             t('institute.classLiveHostBody', ['when' => $when]),
             'institute/classroom/' . $id
         );
+
+        if ($wantsJson) {
+            return $this->response->setJSON([
+                'ok'     => true,
+                'status' => 'live',
+                'csrf'   => csrf_hash(),
+            ]);
+        }
 
         return redirect()->to(base_url('institute/classroom/' . $id));
     }
@@ -561,6 +581,49 @@ class Classroom extends BaseInstituteController
         return $this->response->setJSON(['ok' => true, 'csrf' => csrf_hash()]);
     }
 
+    /**
+     * Instructor/admin push spoken lecture captions (Web Speech) so Excel gets taught content.
+     */
+    public function transcript(int $id): ResponseInterface
+    {
+        $gate = $this->gate($id, true);
+        if ($gate instanceof ResponseInterface) {
+            return $gate;
+        }
+        [, $class] = $gate;
+        if (($class['status'] ?? '') !== 'live' && ($class['status'] ?? '') !== 'ended') {
+            return $this->response->setJSON(['ok' => false, 'error' => 'not_live']);
+        }
+
+        $chunk   = trim((string) $this->request->getPost('chunk'));
+        $replace = (string) $this->request->getPost('mode') === 'replace';
+        if ($chunk === '' && ! $replace) {
+            return $this->response->setJSON(['ok' => false]);
+        }
+        if (mb_strlen($chunk) > 20000) {
+            $chunk = mb_substr($chunk, 0, 20000);
+        }
+
+        $classes = model(InstituteClassModel::class);
+        $row     = $classes->find($id);
+        $prev    = is_array($row) ? trim((string) ($row['lecture_transcript'] ?? '')) : '';
+        $next    = $replace ? $chunk : trim($prev . ($prev !== '' && $chunk !== '' ? "\n" : '') . $chunk);
+
+        $digest  = new \App\Libraries\LectureDigest();
+        $digested = $digest->digest($next);
+        $classes->update($id, [
+            'lecture_transcript' => $digested['transcript'],
+            'lecture_points'     => $digested['points'] !== [] ? implode("\n", $digested['points']) : null,
+        ]);
+
+        return $this->response->setJSON([
+            'ok'     => true,
+            'chars'  => mb_strlen($digested['transcript']),
+            'points' => count($digested['points']),
+            'csrf'   => csrf_hash(),
+        ]);
+    }
+
     public function ask(int $id): ResponseInterface
     {
         $gate = $this->gate($id);
@@ -680,17 +743,12 @@ class Classroom extends BaseInstituteController
         if (in_array($status, ['ended', 'cancelled'], true)) {
             return 'recap';
         }
+        // Jitsi only after moderator/admin Start (status=live). Early join stays lobby.
         if ($status === 'live') {
             return 'live';
         }
 
-        $cfg   = config(Institute::class);
-        $start = strtotime((string) $class['starts_at']) ?: 0;
-        if ($start - ($cfg->joinEarlyMinutes * 60) > time()) {
-            return 'lobby';
-        }
-
-        return 'live';
+        return 'lobby';
     }
 
     private function opensAt(array $class): int

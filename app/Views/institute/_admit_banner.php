@@ -13,7 +13,7 @@
             <span class="inst-call-speak"><i></i><i></i><i></i></span>
         </article>
         <div class="inst-call-grid">
-            <?php for ($i = 1; $i <= 4; $i++): ?>
+            <?php for ($i = 1; $i <= 8; $i++): ?>
                 <article class="inst-call-tile">
                     <img src="<?= asset_url('assets/img/class-s' . $i . '.jpg') ?>" alt="" width="310" height="350" loading="lazy" decoding="async">
                     <span class="inst-call-mic" title="<?= esc(t('institute.callMuted')) ?>">

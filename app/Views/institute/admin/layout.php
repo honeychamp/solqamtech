@@ -20,6 +20,7 @@
     <link rel="stylesheet" href="<?= asset_url('assets/css/app.css') ?>">
 </head>
 <body class="admin-body">
+<?= $this->include('partials/pointer_glow') ?>
 <?php
     $karachi = new DateTimeImmutable('now', new DateTimeZone('Asia/Karachi'));
     $admissionOpen = $admissionOpen ?? inst_admission_open();

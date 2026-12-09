@@ -22,6 +22,22 @@ class InstituteCourseModel extends Model
     }
 
     /**
+     * Published courses with no instructor yet (available to claim / teach).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function publishedUnassigned(): array
+    {
+        return $this->where('status', 'published')
+            ->groupStart()
+                ->where('instructor_id', null)
+                ->orWhere('instructor_id', 0)
+            ->groupEnd()
+            ->orderBy('title', 'ASC')
+            ->findAll();
+    }
+
+    /**
      * @return list<array<string, mixed>>
      */
     public function relatedPublished(int $exceptId, int $limit = 3): array

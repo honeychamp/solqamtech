@@ -90,12 +90,18 @@ class Desk extends BaseInstituteController
             }
             $materials = $mat->findAll(60);
 
+            $uid = (int) $me['id'];
             $rec = model(InstituteRecordingModel::class)
                 ->select('institute_recordings.*, institute_classes.title AS class_title, institute_courses.title AS course_title')
                 ->join('institute_classes', 'institute_classes.id = institute_recordings.class_id')
                 ->join('institute_courses', 'institute_courses.id = institute_classes.course_id')
-                ->whereIn('institute_courses.id', $ids)
-                ->where('visibility', 'enrolled')
+                ->groupStart()
+                    ->where('institute_recordings.uploader_id', $uid)
+                    ->orGroupStart()
+                        ->whereIn('institute_courses.id', $ids)
+                        ->where('institute_recordings.visibility', 'enrolled')
+                    ->groupEnd()
+                ->groupEnd()
                 ->orderBy('institute_recordings.created_at', 'DESC');
             if ($q !== '') {
                 $rec->groupStart()

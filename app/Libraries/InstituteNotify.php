@@ -42,8 +42,11 @@ class InstituteNotify
     {
         $ids = [];
         foreach (db_connect()->table('institute_enrollments')
-            ->select('student_id')
-            ->where('course_id', $courseId)
+            ->select('institute_enrollments.student_id')
+            ->join('institute_users', 'institute_users.id = institute_enrollments.student_id')
+            ->where('institute_enrollments.course_id', $courseId)
+            ->where('institute_users.role', 'student')
+            ->where('institute_users.status', 'active')
             ->get()
             ->getResultArray() as $row) {
             $ids[] = (int) $row['student_id'];

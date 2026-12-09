@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="<?= asset_url('assets/css/app.css') ?>">
 </head>
 <body class="admin-gate-body">
+<?= $this->include('partials/pointer_glow') ?>
 <main class="admin-gate">
     <div class="admin-gate-frame">
         <aside class="admin-gate-brand">

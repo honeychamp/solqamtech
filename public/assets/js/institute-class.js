@@ -3,8 +3,9 @@
   if (!script) return;
 
   const classId = script.getAttribute('data-class-id');
-  const phase = script.getAttribute('data-phase') || 'live';
+  let phase = script.getAttribute('data-phase') || 'live';
   const uploadUrl = script.getAttribute('data-upload');
+  const startUrl = script.getAttribute('data-start') || '';
   const liveUrl = script.getAttribute('data-live');
   const messageUrl = script.getAttribute('data-message');
   const handUrl = script.getAttribute('data-hand');
@@ -94,10 +95,21 @@
   const seenReact = {};
   const emojiMap = { clap: '👏', thumb: '👍', heart: '❤️', laugh: '😂', wow: '😮' };
 
-  const jitsiEl = document.getElementById('jitsi-container');
+  let jitsiEl = document.getElementById('jitsi-container');
+  const jitsiReconnect = document.getElementById('lc-jitsi-reconnect');
+  const recFlushLabel = script.getAttribute('data-rec-flush') || 'Saving recording…';
+  const recFlushFail = script.getAttribute('data-rec-flush-fail') || 'Recording upload failed';
+  const archiveOnLabel = script.getAttribute('data-archive-on') || 'Lecture archive ON — saving for admin';
+  const archivePartLabel = script.getAttribute('data-archive-part') || 'Archive part {n} saved';
+  const archiveNeedLabel = script.getAttribute('data-archive-need') || 'Allow screen + voice so the full lecture reaches admin.';
+  const archiveCamFallback = script.getAttribute('data-archive-cam-fallback') || 'Screen share blocked — using camera + mic for admin archive.';
   let api = null;
   let audioMuted = true;
   let videoMuted = false;
+  let jitsiAlive = false;
+  let jitsiRejoining = false;
+  let captionsStarted = false;
+  let startCaptionsFn = null;
 
   function setCtrlLabel(id, text, on) {
     const btn = document.getElementById(id);
@@ -110,7 +122,25 @@
     btn.classList.toggle('is-off', on === false);
   }
 
-  if (phase === 'live' && jitsiEl && window.JitsiMeetExternalAPI) {
+  function showJitsiReconnect(show) {
+    if (!jitsiReconnect) return;
+    jitsiReconnect.hidden = !show;
+  }
+
+  function disposeJitsi() {
+    try { api?.dispose(); } catch (e) {}
+    api = null;
+    jitsiAlive = false;
+    if (jitsiEl) jitsiEl.innerHTML = '';
+  }
+
+  function mountJitsi() {
+    jitsiEl = document.getElementById('jitsi-container');
+    if (!(phase === 'live' && jitsiEl && window.JitsiMeetExternalAPI)) return;
+    jitsiEl.hidden = false;
+    disposeJitsi();
+    showJitsiReconnect(false);
+    jitsiRejoining = false;
     api = new window.JitsiMeetExternalAPI(jitsiEl.getAttribute('data-domain'), {
       roomName: jitsiEl.getAttribute('data-room'),
       parentNode: jitsiEl,
@@ -119,6 +149,7 @@
       userInfo: { displayName: jitsiEl.getAttribute('data-name') || 'Guest' },
       configOverwrite: {
         prejoinPageEnabled: false,
+        prejoinConfig: { enabled: false },
         startWithAudioMuted: true,
         startWithVideoMuted: false,
         disableDeepLinking: true,
@@ -126,20 +157,47 @@
         hideConferenceSubject: true,
         toolbarButtons: [],
         analytics: { disabled: true },
+        disableThirdPartyRequests: true,
+        giphy: { enabled: false },
         whiteboard: { enabled: true },
+        notifications: [],
+        disabledNotifications: [
+          'notify.chatMessages',
+          'notify.grantedTo',
+          'dialog.recording',
+        ],
       },
       interfaceConfigOverwrite: {
         SHOW_JITSI_WATERMARK: false,
         SHOW_BRAND_WATERMARK: false,
         SHOW_WATERMARK_FOR_GUESTS: false,
+        SHOW_POWERED_BY: false,
         TOOLBAR_BUTTONS: [],
         DISABLE_JOIN_LEAVE_NOTIFICATIONS: true,
         FILM_STRIP_MAX_HEIGHT: 96,
+        MOBILE_APP_PROMO: false,
+        DISABLE_FOCUS_INDICATOR: true,
       },
     });
     if (jitsiEl.getAttribute('data-moderator') === '1') {
       api.executeCommand('subject', document.querySelector('.lc-head h1')?.textContent || 'Class');
     }
+    api.addListener('videoConferenceJoined', function () {
+      jitsiAlive = true;
+      showJitsiReconnect(false);
+    });
+    api.addListener('videoConferenceLeft', function () {
+      jitsiAlive = false;
+      if (!jitsiRejoining) showJitsiReconnect(true);
+    });
+    api.addListener('readyToClose', function () {
+      jitsiAlive = false;
+      showJitsiReconnect(true);
+    });
+    api.addListener('connectionFailed', function () {
+      jitsiAlive = false;
+      showJitsiReconnect(true);
+    });
     api.addListener('audioMuteStatusChanged', function (ev) {
       audioMuted = !!ev.muted;
       setCtrlLabel('lc-mic', audioMuted ? micOff : micOn, !audioMuted);
@@ -149,6 +207,13 @@
       setCtrlLabel('lc-cam', videoMuted ? camOff : camOn, !videoMuted);
     });
   }
+
+  mountJitsi();
+  document.getElementById('lc-jitsi-reconnect-btn')?.addEventListener('click', function () {
+    jitsiRejoining = true;
+    showJitsiReconnect(false);
+    mountJitsi();
+  });
 
   document.getElementById('lc-mic')?.addEventListener('click', function () { api?.executeCommand('toggleAudio'); });
   document.getElementById('lc-cam')?.addEventListener('click', function () { api?.executeCommand('toggleVideo'); });
@@ -238,66 +303,366 @@
   });
   window.addEventListener('pagehide', stopPreview);
 
+  // —— Admin lecture archive (auto, chunked) + optional personal Record ——
   let recorder = null;
   let chunks = [];
+  let recordStream = null;
+  let uploadPromise = null;
+  let recordSource = source === 'auto' ? (isModerator ? 'instructor' : 'student') : source;
+
+  let archiveRecorder = null;
+  let archiveStream = null;
+  let archiveChunks = [];
+  let archiveUploadPromise = null;
+  let archiveActive = false;
+  let archiveStartedAt = 0;
+
   const recBtn = document.getElementById('inst-record-btn');
   const stopBtn = document.getElementById('inst-stop-btn');
   const statusEl = document.getElementById('inst-record-status');
+  const archiveStatusEl = document.getElementById('lc-archive-status');
+  const archiveGate = document.getElementById('lc-archive-gate');
+  const archiveGateBtn = document.getElementById('lc-archive-start');
+  const archiveGateStatus = document.getElementById('lc-archive-gate-status');
+
   function setStatus(text) {
     if (statusEl) statusEl.textContent = text;
   }
+  function setArchiveStatus(text) {
+    if (archiveStatusEl) {
+      archiveStatusEl.hidden = false;
+      archiveStatusEl.textContent = text;
+    }
+    if (archiveGateStatus) archiveGateStatus.textContent = text;
+  }
+  function pickMime() {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')) {
+      return 'video/webm;codecs=vp9,opus';
+    }
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')) {
+      return 'video/webm;codecs=vp8,opus';
+    }
+    return 'video/webm';
+  }
+  async function acquireLectureStream() {
+    const tries = [
+      { video: { frameRate: 12 }, audio: true, preferCurrentTab: true, selfBrowserSurface: 'include' },
+      { video: { frameRate: 12 }, audio: true, preferCurrentTab: true },
+      { video: true, audio: true },
+    ];
+    let lastErr = null;
+    for (let i = 0; i < tries.length; i++) {
+      try {
+        return await navigator.mediaDevices.getDisplayMedia(tries[i]);
+      } catch (err) {
+        lastErr = err;
+        if (err && err.name === 'NotAllowedError') break;
+      }
+    }
+    setArchiveStatus(archiveCamFallback);
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { width: 1280, height: 720, frameRate: 15 },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch (e2) {
+      throw lastErr || e2;
+    }
+  }
+  function formatArchiveClock() {
+    if (!archiveStartedAt) return '';
+    const sec = Math.max(0, Math.floor((Date.now() - archiveStartedAt) / 1000));
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return m + ':' + s;
+  }
+  function uploadFullLecture(blob) {
+    if (!blob || blob.size < 32) {
+      return Promise.resolve({ ok: false, error: 'empty' });
+    }
+    const mb = (blob.size / (1024 * 1024)).toFixed(1);
+    const data = withCsrf(new FormData());
+    data.append('class_id', classId);
+    data.append('source', 'auto');
+    data.append('part', '1');
+    data.append('final', '1');
+    data.append('clip', blob, 'lecture-' + classId + '-full.webm');
+    setArchiveStatus(recFlushLabel + ' (' + mb + ' MB)');
+    archiveUploadPromise = fetch(uploadUrl, { method: 'POST', body: data, credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (json) {
+        rememberCsrf(json);
+        if (json && json.ok) {
+          setArchiveStatus('Full lecture saved for admin (' + mb + ' MB)');
+        } else {
+          setArchiveStatus(json.error || 'Archive upload failed');
+        }
+        return json;
+      })
+      .catch(function () {
+        setArchiveStatus('Archive upload failed');
+        return { ok: false };
+      });
+    return archiveUploadPromise;
+  }
+  function startArchiveRecording(stream) {
+    if (!stream || !window.MediaRecorder) {
+      setArchiveStatus(archiveNeedLabel);
+      return false;
+    }
+    try { archiveRecorder?.stop(); } catch (e) {}
+    archiveStream = stream;
+    archiveChunks = [];
+    archiveUploadPromise = null;
+    archiveActive = true;
+    archiveStartedAt = Date.now();
+    const mime = pickMime();
+    // Bitrate tuned so a ~50 min class stays one uploadable file
+    try {
+      archiveRecorder = new MediaRecorder(stream, {
+        mimeType: mime,
+        videoBitsPerSecond: 650000,
+        audioBitsPerSecond: 96000,
+      });
+    } catch (e) {
+      archiveRecorder = new MediaRecorder(stream);
+    }
+    archiveRecorder.ondataavailable = function (ev) {
+      if (ev.data && ev.data.size > 0) archiveChunks.push(ev.data);
+    };
+    stream.getVideoTracks().forEach(function (track) {
+      track.addEventListener('ended', function () {
+        if (archiveActive && archiveRecorder && archiveRecorder.state !== 'inactive') {
+          setArchiveStatus(recFlushLabel);
+          stopArchiveRecording(true);
+        }
+      });
+    });
+    // Timeslice only buffers in memory — ONE full file uploads at End Class
+    archiveRecorder.start(5000);
+    if (archiveGate) archiveGate.hidden = true;
+    setArchiveStatus(archiveOnLabel);
+    window.clearInterval(window.__lcArchiveTick);
+    window.__lcArchiveTick = window.setInterval(function () {
+      if (!archiveActive) {
+        window.clearInterval(window.__lcArchiveTick);
+        return;
+      }
+      setArchiveStatus(archiveOnLabel + ' · ' + formatArchiveClock());
+    }, 1000);
+    return true;
+  }
+  function stopArchiveRecording(waitUpload) {
+    return new Promise(function (resolve) {
+      window.clearInterval(window.__lcArchiveTick);
+      if (!archiveRecorder || archiveRecorder.state === 'inactive') {
+        resolve(archiveUploadPromise || Promise.resolve({ ok: true }));
+        return;
+      }
+      archiveRecorder.onstop = function () {
+        try { archiveStream?.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        archiveStream = null;
+        archiveActive = false;
+        const blob = new Blob(archiveChunks, { type: 'video/webm' });
+        archiveChunks = [];
+        const p = uploadFullLecture(blob);
+        resolve(waitUpload ? p : Promise.resolve({ ok: true }));
+      };
+      try { archiveRecorder.requestData(); } catch (e) {}
+      try { archiveRecorder.stop(); } catch (e) {
+        archiveActive = false;
+        resolve(Promise.resolve({ ok: false }));
+      }
+    }).then(function (p) { return p; });
+  }
+
   async function startRecording() {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const stream = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: 15 },
+      audio: true,
+      preferCurrentTab: true,
+    });
+    recordStream = stream;
     chunks = [];
-    recorder = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported('video/webm;codecs=vp9') ? 'video/webm;codecs=vp9' : 'video/webm' });
+    recorder = new MediaRecorder(stream, { mimeType: pickMime() });
     recorder.ondataavailable = function (ev) {
       if (ev.data && ev.data.size > 0) chunks.push(ev.data);
     };
-    recorder.onstop = function () {
-      stream.getTracks().forEach(function (t) { t.stop(); });
-      uploadBlob(new Blob(chunks, { type: 'video/webm' }));
-    };
+    stream.getVideoTracks().forEach(function (track) {
+      track.addEventListener('ended', function () {
+        if (recorder && recorder.state !== 'inactive') stopRecording(false);
+      });
+    });
     recorder.start(4000);
-    recBtn.hidden = true;
-    stopBtn.hidden = false;
+    if (recBtn) recBtn.hidden = true;
+    if (stopBtn) stopBtn.hidden = false;
     setStatus('Recording…');
   }
-  let recordSource = source;
   function uploadBlob(blob) {
+    if (!blob || blob.size < 32) {
+      return Promise.resolve({ ok: false, error: 'empty' });
+    }
     const data = withCsrf(new FormData());
     data.append('class_id', classId);
     data.append('source', recordSource);
     data.append('clip', blob, 'class-' + classId + '-' + recordSource + '.webm');
     setStatus('Uploading…');
-    fetch(uploadUrl, { method: 'POST', body: data, credentials: 'same-origin' })
+    uploadPromise = fetch(uploadUrl, { method: 'POST', body: data, credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (json) {
         rememberCsrf(json);
         setStatus(json && json.ok ? 'Saved — available in Recordings' : (json.error || 'Upload failed'));
-        if (json && json.ok) {
-          recordSource = source === 'auto' ? (isModerator ? 'instructor' : 'student') : source;
-        }
+        return json;
       })
-      .catch(function () { setStatus('Upload failed'); });
+      .catch(function () {
+        setStatus('Upload failed');
+        return { ok: false };
+      });
+    return uploadPromise;
   }
+  function stopRecording(waitUpload) {
+    return new Promise(function (resolve) {
+      if (!recorder || recorder.state === 'inactive') {
+        resolve(uploadPromise || Promise.resolve({ ok: true }));
+        return;
+      }
+      recorder.onstop = function () {
+        try { recordStream?.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+        recordStream = null;
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        chunks = [];
+        const p = uploadBlob(blob);
+        resolve(waitUpload ? p : Promise.resolve({ ok: true }));
+      };
+      try { recorder.stop(); } catch (e) { resolve(Promise.resolve({ ok: false })); }
+      if (recBtn) recBtn.hidden = false;
+      if (stopBtn) stopBtn.hidden = true;
+    }).then(function (p) { return p; });
+  }
+  function flushAllRecordings() {
+    const jobs = [];
+    if (archiveActive || (archiveRecorder && archiveRecorder.state !== 'inactive') || archiveUploadPromise) {
+      jobs.push(stopArchiveRecording(true));
+    }
+    if ((recorder && recorder.state !== 'inactive') || uploadPromise) {
+      jobs.push(stopRecording(true));
+    }
+    if (!jobs.length) return Promise.resolve({ ok: true });
+    return Promise.all(jobs).then(function () { return { ok: true }; });
+  }
+
+  function revealLiveChrome() {
+    phase = 'live';
+    document.getElementById('lc')?.setAttribute('data-phase', 'live');
+    document.getElementById('lc-lobby')?.setAttribute('hidden', 'hidden');
+    document.querySelector('.lc-wait')?.setAttribute('hidden', 'hidden');
+    if (jitsiEl) jitsiEl.hidden = false;
+    if (recBtn) recBtn.hidden = false;
+    if (statusEl) statusEl.hidden = false;
+    if (archiveStatusEl) archiveStatusEl.hidden = false;
+    const capEl = document.getElementById('lc-lecture-cap');
+    if (capEl) capEl.hidden = false;
+    const endForm = document.getElementById('inst-end-form');
+    if (endForm) endForm.hidden = false;
+    document.body.classList.add('is-class-live');
+    const pill = document.querySelector('.lc-pill-scheduled');
+    if (pill) {
+      pill.classList.add('lc-pill-live', 'is-pulse');
+      pill.classList.remove('lc-pill-scheduled');
+      pill.textContent = pill.textContent || 'Live';
+    }
+  }
+
   recBtn?.addEventListener('click', function () {
     recordSource = isModerator ? 'instructor' : 'student';
     startRecording().catch(function () { setStatus('Allow screen share to record this class.'); });
   });
   stopBtn?.addEventListener('click', function () {
-    if (recorder && recorder.state !== 'inactive') recorder.stop();
-    recBtn.hidden = false;
-    stopBtn.hidden = true;
+    stopRecording(true);
   });
-  if (autoRecord && phase === 'live' && isModerator) {
-    recordSource = 'auto';
-    window.setTimeout(function () {
-      startRecording().catch(function () {
-        setStatus('Auto-record needs screen share — click Record.');
-        recordSource = 'instructor';
-      });
-    }, 1200);
+
+  archiveGateBtn?.addEventListener('click', function () {
+    setArchiveStatus(archiveNeedLabel);
+    acquireLectureStream().then(function (stream) {
+      startArchiveRecording(stream);
+    }).catch(function () {
+      setArchiveStatus(archiveNeedLabel);
+    });
+  });
+
+  // Soft Start Class: lock screen/mic in same click, go live without reload, archive for admin
+  document.getElementById('inst-start-form')?.addEventListener('submit', function (e) {
+    e.preventDefault();
+    const form = this;
+    const btn = document.getElementById('inst-start-btn');
+    if (btn) btn.disabled = true;
+    setArchiveStatus(archiveNeedLabel);
+    acquireLectureStream().then(function (stream) {
+      const data = withCsrf(new FormData());
+      return fetch(startUrl || form.action, {
+        method: 'POST',
+        body: data,
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+      }).then(function (r) { return r.json().then(function (json) { return { ok: r.ok, json: json, stream: stream }; }); });
+    }).then(function (res) {
+      rememberCsrf(res.json);
+      if (!res.ok || !res.json || !res.json.ok) {
+        try { res.stream?.getTracks().forEach(function (t) { t.stop(); }); } catch (err) {}
+        if (btn) btn.disabled = false;
+        setArchiveStatus((res.json && res.json.error) || 'Could not start class');
+        return;
+      }
+      revealLiveChrome();
+      mountJitsi();
+      startArchiveRecording(res.stream);
+      if (typeof startCaptionsFn === 'function') startCaptionsFn();
+    }).catch(function () {
+      if (btn) btn.disabled = false;
+      setArchiveStatus(archiveNeedLabel);
+    });
+  });
+
+  // Already live: require one click to start admin archive (browser gesture)
+  if (autoRecord && phase === 'live' && isModerator && archiveGate) {
+    archiveGate.hidden = false;
+    setArchiveStatus(archiveNeedLabel);
   }
+
+  // End class: flush archive + optional personal clip first
+  document.getElementById('inst-end-form')?.addEventListener('submit', function (e) {
+    if (this.dataset.flushing === '1') return;
+    const needsFlush = archiveActive
+      || (archiveRecorder && archiveRecorder.state !== 'inactive')
+      || (recorder && recorder.state !== 'inactive')
+      || uploadPromise
+      || archiveUploadPromise;
+    if (!needsFlush) return;
+    e.preventDefault();
+    const form = this;
+    form.dataset.flushing = '1';
+    const btn = document.getElementById('inst-end-btn');
+    if (btn) btn.disabled = true;
+    setStatus(recFlushLabel);
+    setArchiveStatus(recFlushLabel);
+    flushAllRecordings().then(function () {
+      // Upload refreshes CSRF in meta — sync into the End form or POST fails and class stays live
+      const token = csrfHash();
+      if (csrfName && token) {
+        let input = form.querySelector('input[name="' + csrfName + '"]');
+        if (! input) {
+          input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = csrfName;
+          form.appendChild(input);
+        }
+        input.value = token;
+      }
+      form.submit();
+    }).catch(function () {
+      form.submit();
+    });
+  });
 
   const log = document.getElementById('inst-chat-log');
   const form = document.getElementById('inst-chat-form');
@@ -715,4 +1080,77 @@
 
   pulse();
   window.setInterval(pulse, awaitAdmit ? 2500 : 3500);
+
+  // Instructor lecture captions → Excel "what was taught"
+  const transcriptUrl = script.getAttribute('data-transcript');
+  const capEl = document.getElementById('lc-lecture-cap');
+  const capOn = script.getAttribute('data-lecture-cap-on') || 'Lecture captions ON';
+  const capOff = script.getAttribute('data-lecture-cap-off') || 'Captions off';
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (isModerator && transcriptUrl && SpeechRec) {
+    let capBuffer = '';
+    let capTimer = null;
+    let recognition = null;
+
+    function flushCaptions(force) {
+      const text = capBuffer.trim();
+      if (!text && !force) return;
+      if (!text) return;
+      const chunk = text;
+      capBuffer = '';
+      postForm(transcriptUrl, { chunk: chunk, mode: 'append' }).then(function (json) {
+        if (json && json.ok && capEl) {
+          capEl.textContent = capOn + ' (' + (json.points || 0) + ' pts)';
+        }
+      }).catch(function () {});
+    }
+
+    function startCaptions() {
+      if (captionsStarted || phase !== 'live') return;
+      captionsStarted = true;
+      try {
+        recognition = new SpeechRec();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = (document.documentElement.lang || 'en') + '';
+        if (recognition.lang.length === 2) {
+          recognition.lang = ({ en: 'en-US', ur: 'ur-PK', ar: 'ar-SA' })[recognition.lang] || 'en-US';
+        }
+        recognition.onresult = function (ev) {
+          let interim = '';
+          for (let i = ev.resultIndex; i < ev.results.length; i++) {
+            const piece = ev.results[i][0].transcript || '';
+            if (ev.results[i].isFinal) capBuffer += (capBuffer ? ' ' : '') + piece.trim();
+            else interim += piece;
+          }
+          if (capEl && interim) capEl.textContent = capOn + '…';
+          window.clearTimeout(capTimer);
+          capTimer = window.setTimeout(function () { flushCaptions(false); }, 3500);
+        };
+        recognition.onstart = function () {
+          if (capEl) capEl.textContent = capOn;
+        };
+        recognition.onerror = function () {
+          if (capEl) capEl.textContent = capOff;
+        };
+        recognition.onend = function () {
+          flushCaptions(true);
+          if (phase === 'live') {
+            window.setTimeout(function () {
+              try { recognition.start(); } catch (e) {}
+            }, 400);
+          }
+        };
+        recognition.start();
+      } catch (e) {
+        captionsStarted = false;
+        if (capEl) capEl.textContent = capOff;
+      }
+    }
+    startCaptionsFn = startCaptions;
+    if (phase === 'live') startCaptions();
+    window.addEventListener('pagehide', function () { flushCaptions(true); try { recognition?.stop(); } catch (e) {} });
+  } else if (isModerator && phase === 'live' && capEl) {
+    capEl.textContent = capOff;
+  }
 })();

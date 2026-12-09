@@ -74,10 +74,11 @@
                     <p class="lc-wait-note"><?= esc(t('institute.taughtBy', ['name' => $class['instructor_name'] ?? ''])) ?></p>
                 </div>
             <?php elseif ($phase === 'lobby'): ?>
-                <div class="lc-wait">
+                <?php $lobbyOpen = $opensAt > 0 && time() >= $opensAt; ?>
+                <div class="lc-wait" id="lc-lobby">
                     <p class="kicker"><?= esc(t('institute.waitingRoom')) ?></p>
-                    <h2><?= esc(t('institute.lobbyH')) ?></h2>
-                    <p><?= esc(t('institute.lobbyP')) ?></p>
+                    <h2><?= esc($lobbyOpen ? t('institute.lobbyReadyH') : t('institute.lobbyH')) ?></h2>
+                    <p><?= esc($lobbyOpen ? t('institute.lobbyReadyP') : t('institute.lobbyP')) ?></p>
                     <p class="lc-wait-note"><?= esc(t('institute.joinWhenLive')) ?></p>
                     <p class="lc-wait-note"><?= esc(t('institute.taughtBy', ['name' => $class['instructor_name'] ?? ''])) ?></p>
                     <div class="lc-devices">
@@ -96,14 +97,34 @@
                         <li><?= esc(t('institute.check4')) ?></li>
                     </ul>
                     <?php if ($isModerator && $class['status'] === 'scheduled' && empty($admissionOpen)): ?>
-                        <form method="post" action="<?= base_url('institute/classroom/' . $class['id'] . '/start') ?>">
+                        <form method="post" action="<?= base_url('institute/classroom/' . $class['id'] . '/start') ?>" id="inst-start-form">
                             <?= csrf_field() ?>
-                            <button class="btn btn-primary" type="submit"><?= esc(t('institute.startClass')) ?></button>
+                            <button class="btn btn-primary" type="submit" id="inst-start-btn"><?= esc(t('institute.startClass')) ?></button>
+                            <p class="inst-hint" id="lc-start-archive-hint"><?= esc(t('institute.archiveOnStartHint')) ?></p>
                         </form>
                     <?php elseif ($isModerator && $class['status'] === 'scheduled'): ?>
                         <p class="inst-hint"><?= esc(t('institute.admissionBlocksLive')) ?></p>
                     <?php endif; ?>
                 </div>
+                <?php if ($isModerator): ?>
+                    <div id="lc-jitsi-reconnect" class="lc-reconnect" hidden>
+                        <p id="lc-jitsi-reconnect-msg"><?= esc(t('institute.jitsiReconnectHint')) ?></p>
+                        <button type="button" class="btn btn-primary" id="lc-jitsi-reconnect-btn"><?= esc(t('institute.jitsiReconnect')) ?></button>
+                    </div>
+                    <div id="jitsi-container" class="inst-jitsi lc-jitsi" hidden
+                        data-domain="<?= esc($jitsiDomain) ?>"
+                        data-room="<?= esc($class['room_code']) ?>"
+                        data-name="<?= esc($me['name']) ?>"
+                        data-moderator="1"></div>
+                    <div id="lc-archive-gate" class="lc-archive-gate" hidden>
+                        <div class="lc-archive-gate-card">
+                            <h2><?= esc(t('institute.archiveGateH')) ?></h2>
+                            <p><?= esc(t('institute.archiveGateP')) ?></p>
+                            <button type="button" class="btn btn-primary" id="lc-archive-start"><?= esc(t('institute.archiveGateBtn')) ?></button>
+                            <p class="inst-hint" id="lc-archive-gate-status"></p>
+                        </div>
+                    </div>
+                <?php endif; ?>
             <?php elseif ($phase === 'recap'): ?>
                 <div class="lc-wait lc-recap">
                     <p class="kicker"><?= esc(t('institute.recapKicker')) ?></p>
@@ -125,11 +146,25 @@
                     </p>
                 </div>
             <?php elseif ($showLive): ?>
+                <div id="lc-jitsi-reconnect" class="lc-reconnect" hidden>
+                    <p id="lc-jitsi-reconnect-msg"><?= esc(t('institute.jitsiReconnectHint')) ?></p>
+                    <button type="button" class="btn btn-primary" id="lc-jitsi-reconnect-btn"><?= esc(t('institute.jitsiReconnect')) ?></button>
+                </div>
                 <div id="jitsi-container" class="inst-jitsi lc-jitsi"
                     data-domain="<?= esc($jitsiDomain) ?>"
                     data-room="<?= esc($class['room_code']) ?>"
                     data-name="<?= esc($me['name']) ?>"
                     data-moderator="<?= $isModerator ? '1' : '0' ?>"></div>
+                <?php if ($isModerator): ?>
+                    <div id="lc-archive-gate" class="lc-archive-gate">
+                        <div class="lc-archive-gate-card">
+                            <h2><?= esc(t('institute.archiveGateH')) ?></h2>
+                            <p><?= esc(t('institute.archiveGateP')) ?></p>
+                            <button type="button" class="btn btn-primary" id="lc-archive-start"><?= esc(t('institute.archiveGateBtn')) ?></button>
+                            <p class="inst-hint" id="lc-archive-gate-status"></p>
+                        </div>
+                    </div>
+                <?php endif; ?>
             <?php endif; ?>
         </section>
 
@@ -299,18 +334,22 @@
                     </div>
                 </div>
             <?php endif; ?>
-            <?php if ($showLive): ?>
-                <button type="button" class="lc-ctrl" id="inst-record-btn" title="<?= esc(t('institute.recordLocal')) ?>"><?= st_icon('camera') ?><span><?= esc($isModerator ? t('institute.startRecord') : t('institute.startRecordStudent')) ?></span></button>
+            <?php if ($showLive || ($isModerator && $phase === 'lobby')): ?>
+                <button type="button" class="lc-ctrl" id="inst-record-btn" <?= $showLive ? '' : 'hidden' ?> title="<?= esc(t('institute.recordLocal')) ?>"><?= st_icon('camera') ?><span><?= esc($isModerator ? t('institute.startRecord') : t('institute.startRecordStudent')) ?></span></button>
                 <button type="button" class="lc-ctrl" id="inst-stop-btn" hidden title="<?= esc(t('institute.stopRecord')) ?>"><?= st_icon('camera') ?><span><?= esc(t('institute.stopRecord')) ?></span></button>
-                <span id="inst-record-status" class="lc-rec-status"><?= ! empty($autoRecord) ? esc(t('institute.autoRecordHint')) : '' ?></span>
+                <span id="inst-record-status" class="lc-rec-status" <?= $showLive ? '' : 'hidden' ?>><?= ! empty($autoRecord) ? esc(t('institute.autoRecordHint')) : esc(t('institute.optionalRecordHint')) ?></span>
+            <?php endif; ?>
+            <?php if ($isModerator && ($showLive || $phase === 'lobby')): ?>
+                <span id="lc-archive-status" class="lc-rec-status" <?= $showLive ? '' : 'hidden' ?>></span>
+                <span id="lc-lecture-cap" class="lc-rec-status" <?= $showLive ? '' : 'hidden' ?> title="<?= esc(t('institute.lectureCapHint')) ?>"><?= esc(t('institute.lectureCapIdle')) ?></span>
             <?php endif; ?>
         </div>
         <div class="lc-bar-group">
             <?php $ctrl('lc-dock-btn', 'panel', t('institute.dockHide')); ?>
-            <?php if ($isModerator && $class['status'] === 'live'): ?>
-                <form method="post" action="<?= base_url('institute/classroom/' . $class['id'] . '/end') ?>">
+            <?php if ($isModerator && in_array($class['status'], ['live', 'scheduled'], true) && $phase !== 'recap'): ?>
+                <form method="post" action="<?= base_url('institute/classroom/' . $class['id'] . '/end') ?>" id="inst-end-form" <?= $class['status'] === 'live' ? '' : 'hidden' ?>>
                     <?= csrf_field() ?>
-                    <button class="btn btn-ghost" type="submit"><?= esc(t('institute.endClass')) ?></button>
+                    <button class="btn btn-ghost" type="submit" id="inst-end-btn"><?= esc(t('institute.endClass')) ?></button>
                 </form>
             <?php endif; ?>
         </div>
@@ -318,8 +357,8 @@
 </div>
 <?= $this->endSection() ?>
 <?= $this->section('scripts') ?>
-<?php if ($showLive): ?>
-<script src="https://meet.jit.si/external_api.js"></script>
+<?php if ($showLive || ($isModerator && $phase === 'lobby')): ?>
+<script src="https://<?= esc($jitsiDomain, 'attr') ?>/external_api.js"></script>
 <?php endif; ?>
 <script type="application/json" id="lc-boot"><?= json_encode([
     'messages' => $messages ?? [],
@@ -345,6 +384,7 @@
     data-left-label="<?= esc(t('institute.leftAt')) ?>"
     data-empty-queue="<?= esc(t('institute.emptyJoinQueue')) ?>"
     data-upload="<?= esc(base_url('institute/recordings/upload')) ?>"
+    data-start="<?= esc(base_url('institute/classroom/' . $class['id'] . '/start')) ?>"
     data-live="<?= esc(base_url('institute/classroom/' . $class['id'] . '/live')) ?>"
     data-messages="<?= esc(base_url('institute/classroom/' . $class['id'] . '/messages')) ?>"
     data-message="<?= esc(base_url('institute/classroom/' . $class['id'] . '/message')) ?>"
@@ -356,13 +396,17 @@
     data-react="<?= esc(base_url('institute/classroom/' . $class['id'] . '/react')) ?>"
     data-signal="<?= esc(base_url('institute/classroom/' . $class['id'] . '/signal')) ?>"
     data-note="<?= esc(base_url('institute/classroom/' . $class['id'] . '/note')) ?>"
+    data-transcript="<?= esc(base_url('institute/classroom/' . $class['id'] . '/transcript')) ?>"
+    data-lecture-cap-on="<?= esc(t('institute.lectureCapOn')) ?>"
+    data-lecture-cap-off="<?= esc(t('institute.lectureCapOff')) ?>"
+    data-lecture-cap-idle="<?= esc(t('institute.lectureCapIdle')) ?>"
     data-ask="<?= esc(base_url('institute/classroom/' . $class['id'] . '/ask')) ?>"
     data-ask-answer="<?= esc(base_url('institute/classroom/' . $class['id'] . '/ask')) ?>"
     data-pin="<?= esc(base_url('institute/classroom/' . $class['id'] . '/message')) ?>"
     data-unpin="<?= esc(base_url('institute/classroom/' . $class['id'] . '/unpin')) ?>"
     data-moderator="<?= $isModerator ? '1' : '0' ?>"
-    data-auto-record="<?= ! empty($autoRecord) ? '1' : '0' ?>"
-    data-source="<?= $isModerator ? 'auto' : 'student' ?>"
+    data-auto-record="<?= ! empty($autoRecord) || ($isModerator && $phase === 'lobby') ? '1' : '0' ?>"
+    data-source="<?= $isModerator ? 'instructor' : 'student' ?>"
     data-raise="<?= esc(t('institute.raiseHand')) ?>"
     data-lower="<?= esc(t('institute.lowerHand')) ?>"
     data-people="<?= esc(t('institute.peopleN')) ?>"
@@ -383,5 +427,12 @@
     data-mic-on="<?= esc(t('institute.micOn')) ?>"
     data-mic-off="<?= esc(t('institute.micOff')) ?>"
     data-cam-on="<?= esc(t('institute.camOn')) ?>"
-    data-cam-off="<?= esc(t('institute.camOff')) ?>"></script>
+    data-cam-off="<?= esc(t('institute.camOff')) ?>"
+    data-rec-flush="<?= esc(t('institute.recordingFlush')) ?>"
+    data-rec-flush-fail="<?= esc(t('institute.recordingFlushFail')) ?>"
+    data-archive-on="<?= esc(t('institute.archiveRecordingOn')) ?>"
+    data-archive-part="<?= esc(t('institute.archivePartSaved')) ?>"
+    data-archive-need="<?= esc(t('institute.archiveNeedShare')) ?>"
+    data-archive-cam-fallback="<?= esc(t('institute.archiveCamFallback')) ?>"
+    data-jitsi-rejoin="<?= esc(t('institute.jitsiReconnect')) ?>"></script>
 <?= $this->endSection() ?>

@@ -10,9 +10,34 @@ class Institute extends BaseConfig
 
     public string $adminPassword = 'SohailQamar@1969';
 
+    /**
+     * Public meet.jit.si shows ads and may drop — set institute.jitsiDomain in .env
+     * to your self-hosted Jitsi (recommended) or 8x8 JaaS domain when ready.
+     */
     public string $jitsiDomain = 'meet.jit.si';
 
-    public int $maxRecordingMb = 80;
+    /** Full 40–60 min lecture webm (one file) — keep under host PHP upload_max_filesize too */
+    public int $maxRecordingMb = 600;
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        $domain = trim((string) (env('institute.jitsiDomain') ?: ''));
+        if ($domain !== '') {
+            $this->jitsiDomain = preg_replace('#^https?://#', '', $domain) ?: $this->jitsiDomain;
+            $this->jitsiDomain = rtrim($this->jitsiDomain, '/');
+        }
+
+        $email = trim((string) (env('institute.adminEmail') ?: ''));
+        if ($email !== '') {
+            $this->adminEmail = $email;
+        }
+        $pass = (string) (env('institute.adminPassword') ?: '');
+        if ($pass !== '') {
+            $this->adminPassword = $pass;
+        }
+    }
 
     public int $loginWindowSeconds = 900;
 

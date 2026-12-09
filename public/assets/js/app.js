@@ -3,8 +3,48 @@
   const menuBtn = document.querySelector(".menu-btn");
   const nav = document.querySelector(".nav");
   const progress = document.querySelector(".scroll-progress");
+  const glow = document.querySelector(".pointer-glow");
   const modal = document.getElementById("quote-modal");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
+  if (!reduceMotion && finePointer && glow) {
+    document.body.classList.add("is-pointer");
+    const trail = glow.querySelector(".pg-trail");
+    const core = glow.querySelector(".pg-core");
+    const dot = glow.querySelector(".pg-dot");
+    let mx = window.innerWidth / 2;
+    let my = window.innerHeight / 2;
+    let tx = mx;
+    let ty = my;
+    let cx = mx;
+    let cy = my;
+    let dx = mx;
+    let dy = my;
+    let hot = false;
+    window.addEventListener("pointermove", (e) => {
+      mx = e.clientX;
+      my = e.clientY;
+    }, { passive: true });
+    document.addEventListener("pointerover", (e) => {
+      hot = !!e.target.closest("a, button, .btn, input, select, textarea, .to-top, .reel-thumb, .play-btn");
+      document.body.classList.toggle("is-pointer-hot", hot);
+    }, true);
+    const follow = () => {
+      tx += (mx - tx) * 0.07;
+      ty += (my - ty) * 0.07;
+      cx += (mx - cx) * 0.18;
+      cy += (my - cy) * 0.18;
+      dx += (mx - dx) * 0.45;
+      dy += (my - dy) * 0.45;
+      const s = hot ? 1.22 : 1;
+      if (trail) trail.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+      if (core) core.style.transform = `translate3d(${cx}px, ${cy}px, 0) scale(${s})`;
+      if (dot) dot.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${hot ? 1.45 : 1})`;
+      requestAnimationFrame(follow);
+    };
+    requestAnimationFrame(follow);
+  }
 
   const onScroll = () => {
     const y = window.scrollY;

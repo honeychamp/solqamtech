@@ -28,6 +28,7 @@ $bindAdminDesk = static function ($routes): void {
     $routes->post('users/(:num)/status', 'Institute\Admin::setUserStatus/$1');
     $routes->get('users/(:num)', 'Institute\Admin::showUser/$1');
     $routes->post('users/(:num)', 'Institute\Admin::updateUser/$1');
+    $routes->post('users/(:num)/teach/(:num)', 'Institute\Admin::assignTeachPick/$1/$2');
     $routes->post('users/(:num)/delete', 'Institute\Admin::deleteUser/$1');
     $routes->get('courses', 'Institute\Admin::courses');
     $routes->get('courses/new', 'Institute\Admin::createCourse');
@@ -67,6 +68,9 @@ $bindAdminDesk = static function ($routes): void {
     $routes->get('recordings', 'Institute\Admin::recordings');
     $routes->get('recordings/(:num)', 'Institute\Admin::editRecording/$1');
     $routes->post('recordings/(:num)', 'Institute\Admin::updateRecording/$1');
+    $routes->post('recordings/(:num)/share', 'Institute\Admin::shareRecording/$1');
+    $routes->get('recordings/(:num)/download', 'Institute\Admin::downloadRecording/$1');
+    $routes->get('recordings/(:num)/play', 'Institute\Admin::playRecording/$1');
     $routes->post('recordings/(:num)/delete', 'Institute\Admin::deleteRecording/$1');
     $routes->get('leads', 'Institute\Admin::leads');
     $routes->post('leads/(:segment)/delete', 'Institute\Admin::deleteLead/$1');
@@ -114,6 +118,7 @@ $routes->group('institute', static function ($routes) use ($bindAdminDesk) {
         $routes->get('timetable', 'Institute\Work::timetable');
         $routes->get('recordings', 'Institute\Recordings::mine');
         $routes->get('recordings/(:num)/play', 'Institute\Recordings::play/$1');
+        $routes->get('recordings/(:num)/download', 'Institute\Recordings::download/$1');
         $routes->get('recordings/report/(:num)', 'Institute\Recordings::report/$1');
         $routes->post('recordings/upload', 'Institute\Recordings::upload');
         $routes->get('classroom/(:num)', 'Institute\Classroom::show/$1');
@@ -133,6 +138,7 @@ $routes->group('institute', static function ($routes) use ($bindAdminDesk) {
         $routes->post('classroom/(:num)/react', 'Institute\Classroom::react/$1');
         $routes->post('classroom/(:num)/signal', 'Institute\Classroom::signal/$1');
         $routes->post('classroom/(:num)/note', 'Institute\Classroom::note/$1');
+        $routes->post('classroom/(:num)/transcript', 'Institute\Classroom::transcript/$1');
         $routes->post('classroom/(:num)/ask', 'Institute\Classroom::ask/$1');
         $routes->post('classroom/(:num)/ask/(:num)/answer', 'Institute\Classroom::answerAsk/$1/$2');
         $routes->post('classroom/(:num)/poll', 'Institute\Classroom::poll/$1');
@@ -147,6 +153,7 @@ $routes->group('institute', static function ($routes) use ($bindAdminDesk) {
         $routes->get('courses/(:num)/edit', 'Institute\Instructor::editCourse/$1');
         $routes->post('courses/(:num)', 'Institute\Instructor::updateCourse/$1');
         $routes->get('courses/(:num)/students', 'Institute\Instructor::students/$1');
+        $routes->post('teach-request', 'Institute\Instructor::requestTeach');
         $routes->get('work', 'Institute\Instructor::work');
         $routes->get('classes/new', 'Institute\Instructor::createClass');
         $routes->post('classes', 'Institute\Instructor::storeClass');

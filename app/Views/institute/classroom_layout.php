@@ -18,9 +18,11 @@
     <link rel="stylesheet" href="<?= asset_url('assets/css/app.css') ?>">
 </head>
 <body class="institute-body inst-live-body inst-live-<?= esc($phase ?? 'live') ?>">
+<?= $this->include('partials/pointer_glow') ?>
 <a class="skip" href="#lc-stage"><?= esc(t('skip')) ?></a>
 <?= $this->include('institute/_alerts') ?>
 <?= $this->renderSection('content') ?>
+<script src="<?= asset_url('assets/js/app.js') ?>" defer></script>
 <?= $this->renderSection('scripts') ?>
 </body>
 </html>

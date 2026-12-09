@@ -54,6 +54,9 @@
         <?php endif; ?>
         <span class="inst-admit-chip <?= $admissionOpen ? 'is-open' : 'is-shut' ?>"><?= esc($admissionOpen ? t('institute.admitChipOpen') : t('institute.admitChipShut')) ?></span>
         <?php if (! $publicPreview): ?>
+            <?php if (! $approved): ?>
+                <span class="inst-admit-chip is-shut"><?= esc(t('institute.statusPending')) ?></span>
+            <?php endif; ?>
             <span class="inst-userchip">
                 <span class="inst-avatar" aria-hidden="true"><?= esc(mb_strtoupper(mb_substr((string) ($me['name'] ?? '?'), 0, 1))) ?></span>
                 <span><?= esc($me['name']) ?> · <?= esc(t('institute.role.' . $me['role'])) ?></span>
@@ -62,7 +65,7 @@
         <?php else: ?>
             <a href="<?= base_url('institute/login') ?>"><?= esc(t('institute.login')) ?></a>
             <?php if ($admissionOpen): ?>
-                <a class="inst-nav-cta" href="<?= base_url('institute/register') ?>"><?= esc(t('institute.register')) ?></a>
+                <a class="inst-nav-cta" href="<?= base_url('institute/register?role=student') ?>"><?= esc(t('institute.register')) ?></a>
             <?php endif; ?>
         <?php endif; ?>
     </div>

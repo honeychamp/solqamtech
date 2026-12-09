@@ -111,6 +111,35 @@
         <?php endif; ?>
     </section>
     <section class="inst-panel">
+        <h2><?= esc(t('institute.teachQueueTitle')) ?></h2>
+        <p class="inst-hint"><?= esc(t('institute.teachQueueHint')) ?></p>
+        <?php if (empty($teachQueue)): ?>
+            <p class="inst-hint"><?= esc(t('institute.teachQueueEmpty')) ?></p>
+        <?php else: ?>
+            <ul class="inst-people">
+                <?php foreach ($teachQueue as $row): ?>
+                    <li>
+                        <div>
+                            <strong><?= esc($row['instructor_name'] ?? '') ?></strong>
+                            <span><?= esc($row['instructor_email'] ?? '') ?> · <?= esc($row['course_title'] ?? '') ?></span>
+                            <span class="inst-meta"><?= esc($row['instructor_status'] ?? '') ?></span>
+                        </div>
+                        <a class="btn btn-ghost" href="<?= admin_url('users/' . (int) $row['user_id']) ?>"><?= esc(t('institute.review')) ?></a>
+                        <?php if (($row['instructor_status'] ?? '') === 'active'): ?>
+                        <form method="post" action="<?= admin_url('users/' . (int) $row['user_id'] . '/teach/' . (int) $row['course_id']) ?>" class="inst-inline">
+                            <?= csrf_field() ?>
+                            <button class="btn btn-primary" type="submit"><?= esc(t('institute.assignTeachPick')) ?></button>
+                        </form>
+                        <?php endif; ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endif; ?>
+    </section>
+</div>
+
+<div class="admin-workbench">
+    <section class="inst-panel">
         <h2><?= esc(t('institute.nextUp')) ?></h2>
         <?php if (empty($upcoming)): ?>
             <p class="inst-hint"><?= esc(t('institute.noUpcoming')) ?></p>
@@ -192,18 +221,46 @@
     </section>
 </div>
 
-<?php if (! empty($live)): ?>
 <section class="inst-panel">
-    <h2><?= esc(t('institute.liveOnSite')) ?></h2>
-    <p class="inst-hint"><?= esc(t('institute.liveOnSiteHint')) ?></p>
-    <ul class="inst-course-mini">
-        <?php foreach (array_slice($live, 0, 12) as $course): ?>
-            <li>
-                <a href="<?= base_url('institute/courses/' . $course['slug']) ?>" target="_blank" rel="noopener noreferrer"><?= esc($course['title']) ?></a>
-                <span><?= esc($course['instructor_name'] ?? '') ?></span>
-            </li>
-        <?php endforeach; ?>
-    </ul>
+    <h2><?= esc(t('institute.rosterTitle')) ?></h2>
+    <p class="inst-hint"><?= esc(t('institute.rosterHint')) ?></p>
+    <?php if (empty($roster)): ?>
+        <p class="inst-empty"><?= esc(t('institute.noCoursesYet')) ?></p>
+    <?php else: ?>
+        <div class="inst-table-wrap">
+            <table class="inst-table">
+                <thead>
+                    <tr>
+                        <th><?= esc(t('institute.courseTitle')) ?></th>
+                        <th><?= esc(t('institute.instructorCard')) ?></th>
+                        <th><?= esc(t('institute.studentsCol')) ?></th>
+                        <th><?= esc(t('institute.status')) ?></th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($roster as $course): ?>
+                    <tr>
+                        <td><a href="<?= base_url('institute/courses/' . $course['slug']) ?>" target="_blank" rel="noopener noreferrer"><?= esc($course['title']) ?></a></td>
+                        <td>
+                            <?php if (! empty($course['instructor_name'])): ?>
+                                <strong><?= esc($course['instructor_name']) ?></strong>
+                                <?php if (! empty($course['instructor_email'])): ?><div class="inst-meta"><?= esc($course['instructor_email']) ?></div><?php endif; ?>
+                            <?php else: ?>
+                                <span class="inst-alert-inline"><?= esc(t('institute.noInstructorAssigned')) ?></span>
+                            <?php endif; ?>
+                        </td>
+                        <td><strong><?= (int) ($course['student_count'] ?? 0) ?></strong></td>
+                        <td><?= esc($course['status'] ?? '') ?></td>
+                        <td class="inst-inline">
+                            <a class="btn btn-ghost" href="<?= admin_url('courses/' . $course['id'] . '/edit') ?>"><?= esc(t('institute.edit')) ?></a>
+                            <a class="btn btn-ghost" href="<?= admin_url('enrollments') ?>"><?= esc(t('institute.enroll')) ?></a>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
 </section>
-<?php endif; ?>
 <?= $this->endSection() ?>

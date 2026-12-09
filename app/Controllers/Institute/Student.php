@@ -3,6 +3,7 @@
 namespace App\Controllers\Institute;
 
 use App\Models\InstituteCourseModel;
+use App\Models\InstituteCoursePickModel;
 use App\Models\InstituteEnrollmentModel;
 use App\Models\InstituteQuestionModel;
 use CodeIgniter\HTTP\RedirectResponse;
@@ -35,6 +36,7 @@ class Student extends BaseInstituteController
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
         }
+        model(InstituteCoursePickModel::class)->savePicks((int) $me['id'], [$courseId], 'learn');
 
         (new \App\Libraries\InstituteNotify())->toUser(
             (int) $me['id'],

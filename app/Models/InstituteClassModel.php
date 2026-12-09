@@ -10,7 +10,10 @@ class InstituteClassModel extends Model
     protected $primaryKey    = 'id';
     protected $returnType    = 'array';
     protected $useTimestamps = true;
-    protected $allowedFields = ['course_id', 'title', 'agenda', 'recap_notes', 'starts_at', 'ends_at', 'room_code', 'status'];
+    protected $allowedFields = [
+        'course_id', 'title', 'agenda', 'recap_notes', 'lecture_transcript', 'lecture_points',
+        'starts_at', 'ends_at', 'room_code', 'status',
+    ];
 
     public function withCourse(int $id): ?array
     {

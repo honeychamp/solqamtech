@@ -3,14 +3,11 @@
 namespace App\Libraries;
 
 use App\Models\InstituteAttendanceModel;
-use App\Models\InstituteEnrollmentModel;
 use App\Models\InstituteLiveAskModel;
 use App\Models\InstituteMessageModel;
-use App\Models\InstitutePollModel;
-use App\Models\InstituteUserModel;
 
 /**
- * Builds an Excel-friendly spreadsheet of what happened in a live class.
+ * Builds an Excel lecture sheet focused on what the instructor taught.
  */
 class ClassLectureSheet
 {
@@ -31,18 +28,53 @@ class ClassLectureSheet
      */
     public function build(array $class): ?array
     {
-        $classId  = (int) ($class['id'] ?? 0);
-        $courseId = (int) ($class['course_id'] ?? 0);
+        $classId = (int) ($class['id'] ?? 0);
         if ($classId < 1) {
             return null;
         }
+
+        // Refresh latest transcript fields before export
+        $fresh = model(\App\Models\InstituteClassModel::class)->withCourse($classId);
+        if (is_array($fresh)) {
+            $class = array_merge($class, $fresh);
+        }
+
+        $digest = new LectureDigest();
+        $raw    = trim((string) ($class['lecture_transcript'] ?? ''));
+        if ($raw === '') {
+            // Fallback: host-only chat lines as spoken/taught notes the instructor typed
+            $bits = [];
+            foreach (model(InstituteMessageModel::class)->forClass($classId, 0, true, 0) as $msg) {
+                if (($msg['kind'] ?? '') === 'host') {
+                    $bits[] = trim((string) ($msg['body'] ?? ''));
+                }
+            }
+            $raw = trim(implode("\n", array_filter($bits)));
+        }
+
+        $digested = $digest->digest($raw);
+        $points   = $digested['points'];
+        if ($points === [] && trim((string) ($class['lecture_points'] ?? '')) !== '') {
+            foreach (preg_split('/\n+/', (string) $class['lecture_points']) ?: [] as $line) {
+                $line = trim($line, " \t•\-");
+                if ($line !== '') {
+                    $points[] = $line;
+                }
+            }
+        }
+
+        // Persist digest so admin UI / re-download stay stable
+        model(\App\Models\InstituteClassModel::class)->update($classId, [
+            'lecture_transcript' => $digested['transcript'] !== '' ? $digested['transcript'] : ($class['lecture_transcript'] ?? null),
+            'lecture_points'     => $points !== [] ? implode("\n", $points) : ($class['lecture_points'] ?? null),
+        ]);
 
         $safe = preg_replace('/[^A-Za-z0-9_-]+/', '-', (string) ($class['title'] ?? 'class')) ?: 'class';
         $safe = trim($safe, '-') ?: 'class';
         $file = $classId . '_' . $safe . '_' . date('Ymd_His') . '.xls';
         $path = $this->dir() . DIRECTORY_SEPARATOR . $file;
 
-        $rows = $this->rows($class);
+        $rows = $this->rows($class, $digested['transcript'], $points);
         $xml  = $this->toSpreadsheetMl($rows);
         if (file_put_contents($path, $xml) === false) {
             return null;
@@ -74,104 +106,87 @@ class ClassLectureSheet
         $courseId = (int) ($class['course_id'] ?? 0);
         $title    = t('institute.lectureSheetTitle', ['class' => (string) ($class['title'] ?? '')]);
         $body     = t('institute.lectureSheetBody', ['class' => (string) ($class['title'] ?? '')]);
-        $note = new InstituteNotify();
-        // Students + hosts (instructor + admins) — one notice each role path
+        $note     = new InstituteNotify();
         $note->toCourseStudents($courseId, 'report', $title, $body, $url);
-        $note->toClassHosts($class, 'report', $title, $body, $url);
+        $note->toAdmins('report', $title, $body, 'admin/recordings', $courseId);
+        $instructor = (int) ($class['instructor_id'] ?? 0);
+        if ($instructor > 0) {
+            $note->toUser($instructor, 'report', $title, $body, $url, $courseId);
+        }
     }
 
     /**
      * @param array<string, mixed> $class
+     * @param list<string>        $points
      *
      * @return list<list<string>>
      */
-    private function rows(array $class): array
+    private function rows(array $class, string $transcript, array $points): array
     {
-        $classId  = (int) $class['id'];
-        $courseId = (int) $class['course_id'];
-        $rows     = [];
-        $rows[]   = ['SolqamTech Institute — lecture sheet'];
-        $rows[]   = ['Class', (string) ($class['title'] ?? '')];
-        $rows[]   = ['Course', (string) ($class['course_title'] ?? '')];
-        $rows[]   = ['Instructor', (string) ($class['instructor_name'] ?? '')];
-        $rows[]   = ['Started', (string) ($class['starts_at'] ?? '')];
-        $rows[]   = ['Ended', (string) ($class['ends_at'] ?? date('Y-m-d H:i:s'))];
-        $rows[]   = ['Room', (string) ($class['room_code'] ?? '')];
-        $rows[]   = [];
-        $rows[]   = ['Section', 'Who', 'Role', 'When', 'Detail'];
+        $classId = (int) $class['id'];
+        $rows    = [];
+        $rows[]  = ['SolqamTech Institute — lecture sheet (what was taught)'];
+        $rows[]  = ['Class', (string) ($class['title'] ?? '')];
+        $rows[]  = ['Course', (string) ($class['course_title'] ?? '')];
+        $rows[]  = ['Instructor', (string) ($class['instructor_name'] ?? '')];
+        $rows[]  = ['Started', (string) ($class['starts_at'] ?? '')];
+        $rows[]  = ['Ended', (string) ($class['ends_at'] ?? date('Y-m-d H:i:s'))];
+        $rows[]  = [];
 
-        foreach (model(InstituteAttendanceModel::class)->roster($classId) as $row) {
-            if (($row['role'] ?? '') === 'admin' && empty($row['joined_at'])) {
-                continue;
-            }
-            $detail = 'admit=' . ($row['admit_status'] ?? '') . '; present=' . (! empty($row['present']) ? 'yes' : 'no');
-            $rows[] = ['Attendance', (string) ($row['name'] ?? ''), (string) ($row['role'] ?? ''), (string) ($row['joined_at'] ?? ''), $detail];
-            if (! empty($row['left_at'])) {
-                $rows[] = ['Leave', (string) ($row['name'] ?? ''), (string) ($row['role'] ?? ''), (string) $row['left_at'], 'left class'];
+        $rows[] = ['WHAT WAS TAUGHT — main points from the instructor lecture'];
+        if ($points === []) {
+            $rows[] = ['(No spoken lecture transcript was captured. Instructor should allow mic captions during class, or type host chat notes.)'];
+        } else {
+            $n = 1;
+            foreach ($points as $point) {
+                $rows[] = [(string) $n, $point];
+                $n++;
             }
         }
 
-        $messages = model(InstituteMessageModel::class)->forClass($classId, 0, true, 0);
-        foreach ($messages as $msg) {
-            $rows[] = [
-                'Chat',
-                (string) ($msg['name'] ?? ''),
-                (string) ($msg['kind'] ?? 'public'),
-                (string) ($msg['created_at'] ?? ''),
-                (string) ($msg['body'] ?? ''),
-            ];
-        }
-
-        $asks = model(InstituteLiveAskModel::class)->forClass($classId, true, 0);
-        foreach ($asks as $ask) {
-            $detail = (string) ($ask['body'] ?? '');
-            if (! empty($ask['answer'])) {
-                $detail .= ' | Answer: ' . $ask['answer'];
+        $rows[] = [];
+        $rows[] = ['FULL LECTURE TRANSCRIPT (from instructor voice / host notes)'];
+        if ($transcript === '') {
+            $rows[] = ['(Empty — enable lecture captions in the live room so speech becomes text.)'];
+        } else {
+            foreach (preg_split('/\n+/', $transcript) ?: [] as $line) {
+                $line = trim($line);
+                if ($line !== '') {
+                    $rows[] = [$line];
+                }
             }
-            $rows[] = [
-                'Live Q&A',
-                (string) ($ask['name'] ?? ''),
-                (string) ($ask['status'] ?? ''),
-                (string) ($ask['created_at'] ?? ''),
-                $detail,
-            ];
-        }
-
-        $poll = model(InstitutePollModel::class)->payload($classId, 0);
-        if (! empty($poll['question'])) {
-            $opts = [];
-            foreach ($poll['options'] ?? [] as $i => $opt) {
-                $votes = $poll['votes'][$i] ?? 0;
-                $opts[] = $opt . ' (' . $votes . ')';
-            }
-            $rows[] = [
-                'Poll',
-                'class',
-                (string) ($poll['status'] ?? ''),
-                '',
-                (string) $poll['question'] . ' — ' . implode('; ', $opts),
-            ];
         }
 
         if (! empty($class['agenda'])) {
-            $rows[] = ['Agenda', '', '', '', (string) $class['agenda']];
-        }
-        if (! empty($class['recap_notes'])) {
-            $rows[] = ['Recap', '', '', '', (string) $class['recap_notes']];
+            $rows[] = [];
+            $rows[] = ['Planned agenda'];
+            $rows[] = [(string) $class['agenda']];
         }
 
-        $students = model(InstituteEnrollmentModel::class)->studentsForCourse($courseId);
-        $rows[]   = [];
-        $rows[]   = ['Enrolled students'];
-        foreach ($students as $student) {
-            $rows[] = [
-                'Enrolment',
-                (string) ($student['name'] ?? ''),
-                'student',
-                (string) ($student['enrolled_at'] ?? $student['created_at'] ?? ''),
-                (string) ($student['email'] ?? ''),
-            ];
+        // Light appendix — not the main content
+        $asks = model(InstituteLiveAskModel::class)->forClass($classId, true, 0);
+        $answered = array_values(array_filter($asks, static fn ($a) => ! empty($a['answer'])));
+        if ($answered !== []) {
+            $rows[] = [];
+            $rows[] = ['Live Q&A answered in class'];
+            foreach ($answered as $ask) {
+                $rows[] = [
+                    (string) ($ask['name'] ?? ''),
+                    (string) ($ask['body'] ?? ''),
+                    'Answer: ' . (string) ($ask['answer'] ?? ''),
+                ];
+            }
         }
+
+        $present = 0;
+        foreach (model(InstituteAttendanceModel::class)->roster($classId) as $row) {
+            if (($row['role'] ?? '') === 'student' && ($row['admit_status'] ?? '') === 'admitted') {
+                $present++;
+            }
+        }
+        $rows[] = [];
+        $rows[] = ['Attendance summary'];
+        $rows[] = ['Students admitted/present (count)', (string) $present];
 
         return $rows;
     }
@@ -189,7 +204,11 @@ class ClassLectureSheet
             . '<Worksheet ss:Name="Lecture"><Table>';
 
         foreach ($rows as $i => $row) {
-            $out .= '<Row' . ($i === 0 || ($row[0] ?? '') === 'Section' ? ' ss:StyleID="h"' : '') . '>';
+            $head = $i === 0
+                || str_starts_with((string) ($row[0] ?? ''), 'WHAT WAS')
+                || str_starts_with((string) ($row[0] ?? ''), 'FULL LECTURE')
+                || in_array((string) ($row[0] ?? ''), ['Planned agenda', 'Live Q&A answered in class', 'Attendance summary'], true);
+            $out .= '<Row' . ($head ? ' ss:StyleID="h"' : '') . '>';
             foreach ($row as $cell) {
                 $text = htmlspecialchars((string) $cell, ENT_XML1 | ENT_QUOTES, 'UTF-8');
                 $type = is_numeric($cell) && $cell !== '' ? 'Number' : 'String';

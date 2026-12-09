@@ -30,7 +30,7 @@
         <h1><?= esc($course['title']) ?></h1>
         <p class="inst-lede"><?= esc($course['summary']) ?></p>
         <ul class="inst-chips inst-chips-quiet">
-            <li><?= esc(t('institute.taughtBy', ['name' => $course['instructor_name'] ?? t('institute.instructorCard')])) ?></li>
+            <li><?= esc(! empty($course['instructor_name']) ? t('institute.taughtBy', ['name' => $course['instructor_name']]) : t('institute.noInstructorYet')) ?></li>
             <li><?= esc($sessionLabel) ?></li>
             <?php if (! empty($course['hours'])): ?>
                 <li><?= esc(t('institute.hoursN', ['n' => $course['hours']])) ?></li>
@@ -205,6 +205,10 @@
             <?php elseif (($me['role'] ?? '') === 'student' && ($me['status'] ?? '') === 'pending'): ?>
                 <p class="inst-pill"><?= esc(t('institute.statusPending')) ?></p>
                 <p class="inst-hint"><?= esc(t('institute.enrollPending')) ?></p>
+                <a class="btn btn-ghost" href="<?= base_url('institute/dashboard') ?>"><?= esc(t('institute.dashboard')) ?></a>
+            <?php elseif (($me['role'] ?? '') === 'instructor' && (int) ($course['instructor_id'] ?? 0) === (int) ($me['id'] ?? 0)): ?>
+                <p class="inst-pill inst-pill-ok"><?= esc(t('institute.youTeachThis')) ?></p>
+                <a class="btn btn-primary" href="<?= base_url('institute/instructor/courses/' . (int) $course['id'] . '/students') ?>"><?= esc(t('institute.seeStudents')) ?></a>
             <?php elseif ($enrolled): ?>
                 <p class="inst-pill inst-pill-ok"><?= esc(t('institute.pillEnrolled')) ?></p>
                 <?php if (! empty($desk)): ?>
@@ -214,8 +218,12 @@
                 <?php else: ?>
                     <p class="inst-hint"><?= esc(t('institute.youEnrolled')) ?></p>
                 <?php endif; ?>
+                <?php if ($next && ($me['status'] ?? '') === 'active'): ?>
+                    <a class="btn btn-primary" href="<?= base_url('institute/classroom/' . (int) $next['id']) ?>"><?= esc(($next['status'] ?? '') === 'live' ? t('institute.joinClass') : t('institute.openClassroom')) ?></a>
+                <?php endif; ?>
             <?php elseif (! $me && ! empty($admissionOpen)): ?>
-                <a class="btn btn-primary" href="<?= base_url('institute/register') ?>"><?= esc(t('institute.registerToEnroll')) ?></a>
+                <a class="btn btn-primary" href="<?= base_url('institute/register?role=student&courses=' . (int) $course['id']) ?>"><?= esc(t('institute.registerToEnroll')) ?></a>
+                <p class="inst-hint"><?= esc(t('institute.registerMultiHint')) ?></p>
             <?php elseif (! $me): ?>
                 <p class="inst-hint"><?= esc(t('institute.admissionClosed')) ?></p>
             <?php endif; ?>
@@ -223,14 +231,29 @@
         </div>
         <div class="inst-side-card">
             <h2><?= esc(t('institute.instructorCard')) ?></h2>
-            <p><strong><?= esc($course['instructor_name']) ?></strong></p>
-            <?php if (! empty($course['instructor_headline'])): ?>
-                <p class="inst-meta"><?= esc($course['instructor_headline']) ?></p>
-            <?php endif; ?>
-            <?php if (! empty($course['instructor_bio'])): ?>
-                <p class="inst-hint"><?= esc($course['instructor_bio']) ?></p>
+            <?php if (! empty($course['instructor_name'])): ?>
+                <p><strong><?= esc($course['instructor_name']) ?></strong></p>
+                <?php if (! empty($course['instructor_headline'])): ?>
+                    <p class="inst-meta"><?= esc($course['instructor_headline']) ?></p>
+                <?php endif; ?>
+                <?php if (! empty($course['instructor_bio'])): ?>
+                    <p class="inst-hint"><?= esc($course['instructor_bio']) ?></p>
+                <?php else: ?>
+                    <p class="inst-hint"><?= esc(t('institute.officeLine')) ?></p>
+                <?php endif; ?>
             <?php else: ?>
-                <p class="inst-hint"><?= esc(t('institute.officeLine')) ?></p>
+                <p class="inst-alert-inline"><?= esc(t('institute.noInstructorAssigned')) ?></p>
+                <p class="inst-hint"><?= esc(t('institute.openSeatHint')) ?></p>
+                <?php if (! $me && ! empty($admissionOpen)): ?>
+                    <a class="btn btn-primary" href="<?= base_url('institute/register?role=instructor&courses=' . (int) $course['id']) ?>"><?= esc(t('institute.registerToTeach')) ?></a>
+                <?php elseif (($me['role'] ?? '') === 'instructor' && ($me['status'] ?? '') === 'active'): ?>
+                    <form method="post" action="<?= base_url('institute/instructor/teach-request') ?>">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="course_id" value="<?= (int) $course['id'] ?>">
+                        <button class="btn btn-primary" type="submit"><?= esc(t('institute.requestTeachMore')) ?></button>
+                    </form>
+                <?php endif; ?>
+                <p><a class="btn btn-ghost" href="<?= esc($site->whatsappUrl(t('whatsapp.teachCourse') . ($course['title'] ?? ''))) ?>" target="_blank" rel="noopener"><?= esc(t('institute.messageAdminWhatsApp')) ?></a></p>
             <?php endif; ?>
             <p class="inst-meta"><a href="mailto:<?= esc($site->email) ?>"><?= esc($site->email) ?></a></p>
         </div>

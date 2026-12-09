@@ -36,7 +36,10 @@
                     <p class="inst-desk"><?= esc($desk) ?></p>
                     <h3><a href="<?= base_url('institute/courses/' . $course['slug']) ?>"><?= esc($course['title']) ?></a></h3>
                     <p><?= esc($course['summary']) ?></p>
-                    <p class="inst-meta"><?= esc(t('institute.perWeekN', ['n' => $perWeek])) ?> · <?= esc(t('institute.liveQa')) ?></p>
+                    <p class="inst-meta">
+                        <?= esc(! empty($course['instructor_name']) ? t('institute.taughtBy', ['name' => $course['instructor_name']]) : t('institute.noInstructorYet')) ?>
+                        · <?= esc(t('institute.perWeekN', ['n' => $perWeek])) ?>
+                    </p>
                     <footer class="inst-course-card-foot">
                         <span><?= esc($sessions) ?></span>
                         <?php $mineDesk = ($mine ?? [])[(int) $course['id']] ?? null; ?>
@@ -45,6 +48,14 @@
                             <span><?= (int) $mineDesk['pct'] ?>%</span>
                         <?php endif; ?>
                         <a class="btn btn-ghost" href="<?= base_url('institute/courses/' . $course['slug']) ?>"><?= esc($mineDesk ? t('institute.openDesk') : t('institute.viewCourse')) ?></a>
+                        <?php if (! $mineDesk && ! empty($admissionOpen) && empty($me)): ?>
+                            <a class="btn btn-primary" href="<?= base_url('institute/register?role=student&courses=' . (int) $course['id']) ?>"><?= esc(t('institute.enroll')) ?></a>
+                        <?php elseif (! $mineDesk && ! empty($admissionOpen) && ($me['role'] ?? '') === 'student' && ($me['status'] ?? '') === 'active'): ?>
+                            <form method="post" action="<?= base_url('institute/enroll/' . (int) $course['id']) ?>" class="inst-inline">
+                                <?= csrf_field() ?>
+                                <button class="btn btn-primary" type="submit"><?= esc(t('institute.enroll')) ?></button>
+                            </form>
+                        <?php endif; ?>
                     </footer>
                 </article>
             <?php endforeach; ?>
@@ -111,7 +122,8 @@
         <h2><?= esc(t('institute.studioH')) ?></h2>
         <p><?= esc(t('institute.studioP')) ?></p>
         <div class="inst-hero-actions">
-            <a class="btn btn-primary" href="<?= esc($site->whatsappUrl(t('whatsapp.project'))) ?>" target="_blank" rel="noopener"><?= esc(t('institute.studioWhatsApp')) ?></a>
+            <a class="btn btn-primary" href="<?= esc($site->whatsappUrl(t('whatsapp.teachCourse'))) ?>" target="_blank" rel="noopener"><?= esc(t('institute.messageAdminWhatsApp')) ?></a>
+            <a class="btn btn-ghost" href="<?= esc($site->whatsappUrl(t('whatsapp.project'))) ?>" target="_blank" rel="noopener"><?= esc(t('institute.studioWhatsApp')) ?></a>
             <a class="btn btn-ghost" href="<?= esc($site->telHref()) ?>"><?= esc($site->phone) ?></a>
         </div>
     </div>
