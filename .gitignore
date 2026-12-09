@@ -66,6 +66,13 @@ Vagrantfile
 /writable/leads/*
 !/writable/leads/index.html
 
+/writable/site.json
+/writable/institute.json
+
+/writable/institute/recordings/*
+!/writable/institute/recordings/index.html
+!/writable/institute/recordings/.htaccess
+
 php_errors.log
 
 #-------------------------

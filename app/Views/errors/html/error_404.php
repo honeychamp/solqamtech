@@ -2,83 +2,81 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <title><?= lang('Errors.pageNotFound') ?></title>
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Page not found | SolqamTech</title>
     <style>
-        div.logo {
-            height: 200px;
-            width: 155px;
-            display: inline-block;
-            opacity: 0.08;
-            position: absolute;
-            top: 2rem;
-            left: 50%;
-            margin-left: -73px;
-        }
+        :root { color-scheme: dark; }
+        * { box-sizing: border-box; }
         body {
-            height: 100%;
-            background: #fafafa;
-            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-            color: #777;
-            font-weight: 300;
-        }
-        h1 {
-            font-weight: lighter;
-            letter-spacing: normal;
-            font-size: 3rem;
-            margin-top: 0;
-            margin-bottom: 0;
-            color: #222;
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            padding: 24px 16px;
+            background:
+                radial-gradient(900px 420px at 10% -10%, rgba(77, 240, 227, 0.16), transparent 55%),
+                radial-gradient(700px 380px at 100% 0%, rgba(123, 97, 255, 0.16), transparent 50%),
+                #05070a;
+            color: #c9d2d1;
+            font-family: Outfit, Poppins, system-ui, sans-serif;
         }
         .wrap {
-            max-width: 1024px;
-            margin: 5rem auto;
-            padding: 2rem;
-            background: #fff;
+            width: min(560px, 100%);
+            padding: 36px 28px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 24px;
+            background: rgba(8, 10, 12, 0.86);
             text-align: center;
-            border: 1px solid #efefef;
-            border-radius: 0.5rem;
-            position: relative;
         }
-        pre {
-            white-space: normal;
-            margin-top: 1.5rem;
+        p.kicker {
+            margin: 0 0 8px;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            font-size: 12px;
+            font-weight: 700;
+            color: #4df0e3;
         }
-        code {
-            background: #fafafa;
-            border: 1px solid #efefef;
-            padding: 0.5rem 1rem;
-            border-radius: 5px;
-            display: block;
+        h1 {
+            margin: 0 0 12px;
+            font-size: clamp(40px, 8vw, 64px);
+            letter-spacing: -0.04em;
+            color: #fff;
         }
-        p {
-            margin-top: 1.5rem;
+        p { margin: 0 0 22px; line-height: 1.6; }
+        nav { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+        a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 44px;
+            padding: 8px 18px;
+            border-radius: 999px;
+            text-decoration: none;
+            font-weight: 600;
         }
-        .footer {
-            margin-top: 2rem;
-            border-top: 1px solid #efefef;
-            padding: 1em 2em 0 2em;
-            font-size: 85%;
-            color: #999;
-        }
-        a:active,
-        a:link,
-        a:visited {
-            color: #dd4814;
+        a.primary { background: linear-gradient(90deg, #4df0e3, #7b61ff); color: #04110f; }
+        a.ghost { border: 1px solid rgba(255, 255, 255, 0.16); color: #fff; }
+        @media (max-width: 480px) {
+            a { width: 100%; }
         }
     </style>
 </head>
 <body>
     <div class="wrap">
+        <p class="kicker">SolqamTech</p>
         <h1>404</h1>
-
         <p>
             <?php if (ENVIRONMENT !== 'production') : ?>
                 <?= nl2br(esc($message)) ?>
             <?php else : ?>
-                <?= lang('Errors.sorryCannotFind') ?>
+                That page is not on solqamtech.com. The Institute catalogue and the office desk are still here.
             <?php endif; ?>
         </p>
+        <nav>
+            <a class="primary" href="<?= function_exists('base_url') ? esc(base_url('/')) : '/' ?>">Home</a>
+            <a class="ghost" href="<?= function_exists('base_url') ? esc(base_url('institute')) : '/institute' ?>">Institute</a>
+            <a class="ghost" href="<?= function_exists('base_url') ? esc(base_url('contact')) : '/contact' ?>">Contact</a>
+        </nav>
     </div>
 </body>
 </html>

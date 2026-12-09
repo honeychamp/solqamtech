@@ -2,8 +2,11 @@
 <?= $this->section('content') ?>
 <?php
 $arrow = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></svg>';
-$heroSrc = video_url('office.mp4');
-$heroPoster = video_poster('office.mp4');
+$heroClip = $site->videos[0] ?? null;
+$heroFile = is_array($heroClip) && ($heroClip['file'] ?? '') !== '' ? (string) $heroClip['file'] : 'office.mp4';
+$heroSrc = video_url($heroFile);
+$heroPoster = video_poster($heroFile);
+$hasReel = ($site->videos ?? []) !== [];
 $trustCount = $site->proof[2] ?? ['value' => 750, 'suffix' => '+'];
 $trustPeople = [
     ['file' => 'trust-1.jpg', 'alt' => ''],
@@ -53,25 +56,30 @@ $svcCards = $site->homeServices;
         <div class="hero-actions">
             <a class="btn btn-primary" href="<?= base_url('contact') ?>" data-open-quote><?= esc(t('home.quote')) ?> <?= $arrow ?></a>
             <a class="btn btn-ghost" href="<?= base_url('services') ?>"><?= esc(t('home.explore')) ?></a>
-            <button type="button" class="btn btn-ghost" data-open-showreel><?= esc(t('home.showreel')) ?></button>
+            <?php if ($hasReel): ?>
+                <button type="button" class="btn btn-ghost" data-open-showreel><?= esc(t('home.showreel')) ?></button>
+            <?php endif; ?>
         </div>
         <div class="hero-trust">
             <a href="<?= esc($site->telHref()) ?>"><?= esc($site->phone) ?></a>
             <a href="mailto:<?= esc($site->email) ?>"><?= esc($site->email) ?></a>
             <a href="<?= esc($site->mapsLink()) ?>" target="_blank" rel="noopener"><?= esc(t('home.area')) ?></a>
+            <a href="<?= base_url('institute') ?>"><?= esc(t('home.instLink')) ?></a>
         </div>
         <div class="hero-panel">
             <div class="hero-panel-visual">
                 <video class="hero-panel-video" muted loop playsinline autoplay preload="none"<?= $heroPoster !== '' ? ' poster="' . esc($heroPoster) . '"' : '' ?> data-src="<?= esc($heroSrc) ?>"></video>
                 <span class="hero-panel-fade" aria-hidden="true"></span>
-                <button type="button" class="play-btn" data-open-showreel aria-label="<?= esc(t('home.playReel')) ?>">
-                    <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5L8 5.5z"/></svg>
-                </button>
+                <?php if ($hasReel): ?>
+                    <button type="button" class="play-btn" data-open-showreel aria-label="<?= esc(t('home.playReel')) ?>">
+                        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5L8 5.5z"/></svg>
+                    </button>
+                <?php endif; ?>
             </div>
             <div class="hero-panel-card">
                 <div class="avatar-row" aria-hidden="true">
                     <?php foreach ($trustPeople as $person): ?>
-                        <img src="<?= base_url('assets/img/' . $person['file']) ?>?v=<?= @filemtime(FCPATH . 'assets/img/' . $person['file']) ?: time() ?>" alt="" width="96" height="96" decoding="async">
+                        <img src="<?= asset_url('assets/img/' . $person['file']) ?>" alt="" width="96" height="96" decoding="async" loading="lazy">
                     <?php endforeach; ?>
                 </div>
                 <div>
@@ -170,6 +178,47 @@ $svcCards = $site->homeServices;
                 </article>
             <?php endforeach; ?>
         </div>
+    </div>
+</section>
+
+<section class="home-inst-band">
+    <div class="container home-inst-inner">
+        <div>
+            <p class="kicker"><?= esc(t('home.instK')) ?></p>
+            <h2 class="section-title"><?= esc(t('home.instH')) ?></h2>
+            <p class="lede"><?= esc(t('home.instLede')) ?></p>
+            <div class="hero-actions" style="margin-top:18px">
+                <a class="btn btn-primary" href="<?= base_url('institute') ?>"><?= esc(t('home.instCta')) ?></a>
+                <a class="btn btn-ghost" href="<?= base_url('institute/register') ?>"><?= esc(t('home.instCta2')) ?></a>
+            </div>
+        </div>
+        <?php if (! empty($instCourses)): ?>
+            <ul class="home-inst-facts home-inst-live">
+                <?php foreach (array_slice($instCourses, 0, 6) as $i => $course): ?>
+                    <li>
+                        <strong><?= str_pad((string) ($i + 1), 2, '0', STR_PAD_LEFT) ?></strong>
+                        <span>
+                            <a href="<?= base_url('institute/courses/' . $course['slug']) ?>"><?= esc($course['title']) ?></a>
+                            <?php if (! empty($course['instructor_name'])): ?>
+                                <em><?= esc($course['instructor_name']) ?></em>
+                            <?php endif; ?>
+                        </span>
+                    </li>
+                <?php endforeach; ?>
+                <?php if (! empty($instUpcoming[0])): ?>
+                    <li>
+                        <strong>·</strong>
+                        <span><?= esc(t('institute.nextClass')) ?>: <?= esc($instUpcoming[0]['title']) ?> · <?= esc(inst_when($instUpcoming[0]['starts_at'])) ?></span>
+                    </li>
+                <?php endif; ?>
+            </ul>
+        <?php else: ?>
+        <ul class="home-inst-facts">
+            <li><strong>01</strong><span><?= esc(t('home.inst1')) ?></span></li>
+            <li><strong>02</strong><span><?= esc(t('home.inst2')) ?></span></li>
+            <li><strong>03</strong><span><?= esc(t('home.inst3')) ?></span></li>
+        </ul>
+        <?php endif; ?>
     </div>
 </section>
 

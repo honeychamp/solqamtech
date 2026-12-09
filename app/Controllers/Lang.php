@@ -8,7 +8,7 @@ class Lang extends BaseController
 {
     public function switch(string $locale): RedirectResponse
     {
-        if (! in_array($locale, ['en', 'ar'], true)) {
+        if (! in_array($locale, supported_langs(), true)) {
             $locale = 'en';
         }
 

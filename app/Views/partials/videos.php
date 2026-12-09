@@ -2,7 +2,20 @@
 $heading = $heading ?? t('reel.heading');
 $kicker  = $kicker ?? t('reel.kicker');
 $lede    = $lede ?? t('reel.lede');
-$clips   = array_values($site->videos);
+$clips   = [];
+foreach (array_values($site->videos ?? []) as $clip) {
+    if (! is_array($clip) || ($clip['file'] ?? '') === '') {
+        continue;
+    }
+    $path = FCPATH . 'assets/video/' . ltrim((string) $clip['file'], '/');
+    if (! is_file($path)) {
+        continue;
+    }
+    $clips[] = $clip;
+}
+if ($clips === []) {
+    return;
+}
 $playlist = [];
 foreach ($clips as $i => $clip) {
     $dur = (float) ($clip['dur'] ?? 7.5);

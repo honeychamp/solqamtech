@@ -3,7 +3,10 @@ $compact = ! empty($compact);
 $heading = $heading ?? t('brands.heading');
 $kicker  = $kicker ?? t('brands.kicker');
 $lede    = $lede ?? t('brands.lede');
-$items   = $site->brands;
+$items   = $site->brands ?? [];
+if ($items === []) {
+    return;
+}
 $svgs = require __DIR__ . '/brand_svgs.php';
 ?>
 <section class="brands-band<?= $compact ? ' is-compact' : '' ?>">
@@ -17,10 +20,9 @@ $svgs = require __DIR__ . '/brand_svgs.php';
     <div class="brands-marquee" aria-label="<?= esc(t('brands.aria')) ?>">
         <div class="brands-track">
             <?php for ($loop = 0; $loop < 2; $loop++):
-                foreach ($items as $brand):
-                    $svg = $svgs[$brand['name']] ?? ''; ?>
+                foreach ($items as $brand): ?>
                     <article class="brand-tile" title="<?= esc($brand['name']) ?>">
-                        <span class="brand-logo"><?= $svg ?></span>
+                        <span class="brand-logo"><?= brand_mark($brand['name'], $svgs) ?></span>
                         <span class="sr-only"><?= esc($brand['name']) ?></span>
                     </article>
                 <?php endforeach;

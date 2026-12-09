@@ -57,4 +57,52 @@ class LeadStore
 
         return false;
     }
+
+    public function count(): int
+    {
+        $dir = WRITEPATH . 'leads';
+        if (! is_dir($dir)) {
+            return 0;
+        }
+
+        return count(glob($dir . DIRECTORY_SEPARATOR . '*.json') ?: []);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    public function recent(int $limit = 40): array
+    {
+        $dir = WRITEPATH . 'leads';
+        if (! is_dir($dir)) {
+            return [];
+        }
+
+        $files = glob($dir . DIRECTORY_SEPARATOR . '*.json') ?: [];
+        rsort($files);
+
+        $out = [];
+        foreach (array_slice($files, 0, max(1, $limit)) as $file) {
+            $data = json_decode((string) @file_get_contents($file), true);
+            if (! is_array($data)) {
+                continue;
+            }
+            $data['file'] = basename($file);
+            $out[]        = $data;
+        }
+
+        return $out;
+    }
+
+    public function delete(string $file): bool
+    {
+        $base = basename($file);
+        if ($base === '' || $base !== $file || ! preg_match('/^[A-Za-z0-9._-]+\.json$/', $base)) {
+            return false;
+        }
+
+        $path = WRITEPATH . 'leads' . DIRECTORY_SEPARATOR . $base;
+
+        return is_file($path) && unlink($path);
+    }
 }

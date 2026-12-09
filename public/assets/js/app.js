@@ -3,10 +3,8 @@
   const menuBtn = document.querySelector(".menu-btn");
   const nav = document.querySelector(".nav");
   const progress = document.querySelector(".scroll-progress");
-  const glow = document.querySelector(".pointer-glow");
   const modal = document.getElementById("quote-modal");
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
 
   const onScroll = () => {
     const y = window.scrollY;
@@ -37,6 +35,21 @@
     const open = nav?.classList.toggle("is-open");
     menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
     header?.classList.remove("is-hidden");
+    document.body.classList.toggle("nav-open", !!open);
+  });
+  nav?.querySelectorAll("a").forEach((link) => {
+    link.addEventListener("click", () => {
+      nav.classList.remove("is-open");
+      menuBtn?.setAttribute("aria-expanded", "false");
+      document.body.classList.remove("nav-open");
+    });
+  });
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 1180) {
+      nav?.classList.remove("is-open");
+      menuBtn?.setAttribute("aria-expanded", "false");
+      document.body.classList.remove("nav-open");
+    }
   });
 
   const openModal = () => {
@@ -138,69 +151,7 @@
     });
   }
 
-  if (!reduceMotion && finePointer && glow) {
-    document.body.classList.add("is-pointer");
-    const trail = glow.querySelector(".pg-trail");
-    const core = glow.querySelector(".pg-core");
-    const dot = glow.querySelector(".pg-dot");
-    let mx = window.innerWidth / 2;
-    let my = window.innerHeight / 2;
-    let tx = mx;
-    let ty = my;
-    let cx = mx;
-    let cy = my;
-    let dx = mx;
-    let dy = my;
-    let hot = false;
-    window.addEventListener("pointermove", (e) => {
-      mx = e.clientX;
-      my = e.clientY;
-    }, { passive: true });
-    document.addEventListener("pointerover", (e) => {
-      hot = !!e.target.closest("a, button, .btn, input, select, textarea, .to-top, .reel-thumb, .play-btn");
-      document.body.classList.toggle("is-pointer-hot", hot);
-    }, true);
-    const follow = () => {
-      tx += (mx - tx) * 0.07;
-      ty += (my - ty) * 0.07;
-      cx += (mx - cx) * 0.18;
-      cy += (my - cy) * 0.18;
-      dx += (mx - dx) * 0.45;
-      dy += (my - dy) * 0.45;
-      const s = hot ? 1.22 : 1;
-      if (trail) trail.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
-      if (core) core.style.transform = `translate3d(${cx}px, ${cy}px, 0) scale(${s})`;
-      if (dot) dot.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(${hot ? 1.45 : 1})`;
-      requestAnimationFrame(follow);
-    };
-    requestAnimationFrame(follow);
-
-    document.querySelectorAll(".svc-card, .quote-card, .process-step, .contact-card").forEach((card) => {
-      card.addEventListener("pointermove", (e) => {
-        const r = card.getBoundingClientRect();
-        const x = (e.clientX - r.left) / r.width - 0.5;
-        const y = (e.clientY - r.top) / r.height - 0.5;
-        card.style.setProperty("--mx", `${(x + 0.5) * 100}%`);
-        card.style.setProperty("--my", `${(y + 0.5) * 100}%`);
-        card.style.transform = `perspective(900px) rotateY(${x * 8}deg) rotateX(${-y * 8}deg) translateY(-8px)`;
-      });
-      card.addEventListener("pointerleave", () => {
-        card.style.transform = "";
-      });
-    });
-
-    document.querySelectorAll(".btn-primary").forEach((btn) => {
-      btn.addEventListener("pointermove", (e) => {
-        const r = btn.getBoundingClientRect();
-        const x = e.clientX - r.left - r.width / 2;
-        const y = e.clientY - r.top - r.height / 2;
-        btn.style.transform = `translate(${x * 0.16}px, ${y * 0.2}px)`;
-      });
-      btn.addEventListener("pointerleave", () => {
-        btn.style.transform = "";
-      });
-    });
-  }
+  // Pointer-glow / 3D tilt disabled — continuous rAF was a major FPS drain.
 
   const vmodal = document.getElementById("video-modal");
   const vplayer = document.getElementById("video-modal-player");
@@ -211,7 +162,7 @@
   const cinemaClipCap = document.getElementById("cinema-clip-cap");
   const cinemaClock = document.getElementById("cinema-clock");
   const cinemaChapters = document.getElementById("cinema-chapters");
-  const ambientVideos = () => document.querySelectorAll(".hero-video, .hero-panel-video, .page-hero-video");
+  const ambientVideos = () => document.querySelectorAll(".hero-video, .hero-panel-video, .page-hero-video, .inst-call-video");
   const hydrateVideo = (vid) => {
     if (vid.dataset.src && !vid.getAttribute("src")) {
       vid.src = vid.dataset.src;
@@ -231,22 +182,30 @@
   };
   const playAmbient = () => {
     if (reduceMotion) return;
-    ambientVideos().forEach((vid) => {
-      if (vid.dataset.armed === "1") return;
-      if (!vid.dataset.src && !vid.getAttribute("src")) return;
-      vid.dataset.armed = "1";
-      if (!("IntersectionObserver" in window)) {
-        hydrateVideo(vid);
-        return;
-      }
-      const io = new IntersectionObserver((entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) hydrateVideo(vid);
-          else vid.pause();
-        });
-      }, { rootMargin: "40px", threshold: 0.28 });
-      io.observe(vid);
-    });
+    const arm = () => {
+      ambientVideos().forEach((vid) => {
+        if (vid.dataset.armed === "1") return;
+        if (!vid.dataset.src && !vid.getAttribute("src")) return;
+        vid.dataset.armed = "1";
+        if (!("IntersectionObserver" in window)) {
+          hydrateVideo(vid);
+          return;
+        }
+        const io = new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) hydrateVideo(vid);
+            else if (!vid.paused) vid.pause();
+          });
+        }, { rootMargin: "0px", threshold: 0.35 });
+        io.observe(vid);
+      });
+    };
+    // Defer heavy mp4 downloads until the browser is idle / first paint done.
+    if ("requestIdleCallback" in window) {
+      window.requestIdleCallback(arm, { timeout: 2200 });
+    } else {
+      window.setTimeout(arm, 1200);
+    }
   };
 
   document.querySelectorAll("iframe[data-src]").forEach((frame) => {
@@ -738,4 +697,18 @@
     pauseAmbient();
     ambientVideos().forEach((vid) => vid.removeAttribute("autoplay"));
   }
+
+  document.querySelectorAll("[data-pass-toggle]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wrap = btn.closest(".inst-pass");
+      const input = wrap?.querySelector("input");
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      wrap.classList.toggle("is-shown", show);
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+      const label = show ? btn.getAttribute("data-hide") : btn.getAttribute("data-show");
+      if (label) btn.setAttribute("aria-label", label);
+    });
+  });
 })();

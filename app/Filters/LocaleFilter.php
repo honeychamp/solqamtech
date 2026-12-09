@@ -11,7 +11,7 @@ class LocaleFilter implements FilterInterface
     public function before(RequestInterface $request, $arguments = null)
     {
         $locale = (string) (session()->get('locale') ?: $request->getCookie('locale') ?: 'en');
-        if (! in_array($locale, ['en', 'ar'], true)) {
+        if (! in_array($locale, supported_langs(), true)) {
             $locale = 'en';
         }
 

@@ -16,6 +16,7 @@ class Sitemap extends BaseController
             '/insights',
             '/faqs',
             '/contact',
+            '/institute',
             '/privacy-policy',
             '/terms',
         ];
@@ -26,6 +27,16 @@ class Sitemap extends BaseController
 
         foreach ($this->site->insights as $post) {
             $urls[] = '/insights/' . $post['slug'];
+        }
+
+        try {
+            foreach (db_connect()->table('institute_courses')->select('slug')->where('status', 'published')->get()->getResultArray() as $course) {
+                if (! empty($course['slug'])) {
+                    $urls[] = '/institute/courses/' . $course['slug'];
+                }
+            }
+        } catch (\Throwable) {
+            // Institute tables may not exist yet on a fresh install.
         }
 
         $xml = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";

@@ -40,11 +40,16 @@
                 <img src="<?= logo_url() ?>" alt="<?= esc(t('nav.logoAlt')) ?>">
             </a>
             <p><?= esc(t('footer.about')) ?></p>
+            <?php
+                $liveSocial = array_filter(
+                    $site->social,
+                    static fn ($url) => is_string($url) && $url !== '' && $url !== '#'
+                );
+            ?>
+            <?php if ($liveSocial !== []): ?>
             <div class="socials">
-                <?php foreach ($site->social as $network => $url): ?>
-                    <?php if (! is_string($url) || $url === '') continue; ?>
-                    <?php $live = $url !== '#'; ?>
-                    <a href="<?= esc($url) ?>" aria-label="<?= esc(t('social.' . $network, [], ucfirst((string) $network))) ?>"<?= $live ? ' target="_blank" rel="noopener"' : '' ?>>
+                <?php foreach ($liveSocial as $network => $url): ?>
+                    <a href="<?= esc($url) ?>" aria-label="<?= esc(t('social.' . $network, [], ucfirst((string) $network))) ?>" target="_blank" rel="noopener">
                         <?php if ($network === 'facebook'): ?>
                             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M14 8h3V4h-3c-2.8 0-5 2.2-5 5v2H7v4h2v7h4v-7h3l1-4h-4V9c0-.6.4-1 1-1z"/></svg>
                         <?php elseif ($network === 'linkedin'): ?>
@@ -57,6 +62,7 @@
                     </a>
                 <?php endforeach; ?>
             </div>
+            <?php endif; ?>
         </div>
         <div>
             <h4><?= esc(t('footer.quick')) ?></h4>
@@ -72,6 +78,7 @@
             <ul>
                 <li><a href="<?= base_url('insights') ?>"><?= esc(t('nav.insights')) ?></a></li>
                 <li><a href="<?= base_url('portfolio') ?>"><?= esc(t('nav.portfolio')) ?></a></li>
+                <li><a href="<?= base_url('institute') ?>"><?= esc(t('nav.institute')) ?></a></li>
                 <li><a href="<?= base_url('process') ?>"><?= esc(t('nav.process')) ?></a></li>
                 <li><a href="<?= base_url('faqs') ?>"><?= esc(t('nav.faqs')) ?></a></li>
                 <li><a href="<?= base_url('amazon-services') ?>"><?= esc(t('nav.amazon')) ?></a></li>

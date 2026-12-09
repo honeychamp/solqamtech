@@ -1,4 +1,24 @@
 User-agent: *
 Allow: /
+Allow: /institute
+Allow: /institute/courses
+Allow: /institute/login
+Allow: /institute/register
+Disallow: /admin
+Disallow: /admin/
+Disallow: /institute/admin
+Disallow: /institute/admin/
+Disallow: /institute/dashboard
+Disallow: /institute/inbox
+Disallow: /institute/library
+Disallow: /institute/search
+Disallow: /institute/profile
+Disallow: /institute/classroom
+Disallow: /institute/work
+Disallow: /institute/certificate
+Disallow: /institute/timetable
+Disallow: /institute/recordings
+Disallow: /institute/instructor
+Disallow: /writable/
 
 Sitemap: https://solqamtech.com/sitemap.xml

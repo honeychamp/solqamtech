@@ -19,6 +19,9 @@
             </div>
             <a class="<?= nav_active('insights') ?>" href="<?= base_url('insights') ?>"><?= esc(t('nav.insights')) ?></a>
             <a class="<?= nav_active('portfolio') ?>" href="<?= base_url('portfolio') ?>"><?= esc(t('nav.portfolio')) ?></a>
+            <a class="<?= nav_active('institute') ?>" href="<?= base_url('institute') ?>"><?= esc(t('nav.institute')) ?></a>
+            <a class="nav-optional <?= nav_active('process') ?>" href="<?= base_url('process') ?>"><?= esc(t('nav.process')) ?></a>
+            <a class="nav-optional <?= nav_active('faqs') ?>" href="<?= base_url('faqs') ?>"><?= esc(t('nav.faqs')) ?></a>
             <a class="<?= nav_active('contact') ?>" href="<?= base_url('contact') ?>"><?= esc(t('nav.contact')) ?></a>
         </nav>
 

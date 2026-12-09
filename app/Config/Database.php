@@ -200,5 +200,28 @@ class Database extends Config
         if (ENVIRONMENT === 'testing') {
             $this->defaultGroup = 'tests';
         }
+
+        // Prefer .env values even when a stale config cache left empties.
+        foreach (['hostname', 'username', 'password', 'database', 'DBDriver', 'DBPrefix', 'port'] as $key) {
+            $envKey = 'database.default.' . $key;
+            $value  = env($envKey);
+            if ($value === null || $value === false || $value === '') {
+                continue;
+            }
+            $this->default[$key] = $key === 'port' ? (int) $value : $value;
+        }
+
+        if ($this->default['database'] !== '') {
+            return;
+        }
+
+        $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? 'localhost'));
+        if (str_contains($host, 'localhost') || str_starts_with($host, '127.0.0.1')) {
+            $this->default['hostname'] = 'localhost';
+            $this->default['username'] = 'root';
+            $this->default['database'] = 'solqam';
+            $this->default['DBDriver'] = 'MySQLi';
+            $this->default['port']     = 3306;
+        }
     }
 }

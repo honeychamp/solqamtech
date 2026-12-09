@@ -98,12 +98,23 @@ class Site extends BaseConfig
 
     public function mapsQuery(): string
     {
-        return 'Office 4 First Floor Qasim Arcade Khyber Market G-13/4 Islamabad';
+        $address = trim($this->address);
+
+        return $address !== ''
+            ? $address
+            : 'Office 4 First Floor Qasim Arcade Khyber Market G-13/4 Islamabad';
     }
 
     public function mapsEmbed(): string
     {
-        $hl = function_exists('current_lang') && current_lang() === 'ar' ? 'ar' : 'en';
+        $hl = 'en';
+        if (function_exists('current_lang')) {
+            $hl = match (current_lang()) {
+                'ar' => 'ar',
+                'ur' => 'ur',
+                default => 'en',
+            };
+        }
 
         return 'https://maps.google.com/maps?q=' . rawurlencode($this->mapsQuery()) . '&hl=' . $hl . '&z=16&output=embed';
     }
@@ -147,6 +158,7 @@ class Site extends BaseConfig
         'Amazon Brand Growth',
         'Amazon FBA Support',
         'Amazon Analytics & Reporting',
+        'Institute training (live classes)',
         'Multiple services / not sure yet',
     ];
 
@@ -260,6 +272,7 @@ class Site extends BaseConfig
         ['q' => 'Which languages can you work in?', 'a' => 'Briefs are usually taken in English. Page copy, listings, and ads can be produced in the language the market needs when that language is named in the scope.'],
         ['q' => 'How do invoices and kickoff line up?', 'a' => 'Payment terms sit in the written scope. Production typically starts after the agreed kickoff payment and after required access is in place.'],
         ['q' => 'Can we pause a retainer?', 'a' => 'Yes, with notice written into the scope. Paused campaigns still depend on platform settings you control. We document what is live before a pause so restart is not a guess.'],
+        ['q' => 'What is SolqamTech Institute?', 'a' => 'A live classroom on solqamtech.com. Six 4-week beginner courses: freelancing, graphic design, video editing, e-commerce, AI tools, and spoken English. Enrol while admin has admission open. Live rooms start after admission closes. Instructors wait for admin approval. Recordings stay in the Institute library. Certificate only after the final brief — not a job or income promise.'],
     ];
 
     public array $amazonFaqs = [
@@ -280,6 +293,7 @@ class Site extends BaseConfig
         ['q' => 'Can you support Amazon and a website together?', 'a' => 'Yes. Many clients need a professional website, brand assets, and Amazon listings that tell a consistent story. We can coordinate those workstreams so creative, tracking, and messaging stay aligned.'],
         ['q' => 'How does onboarding work?', 'a' => 'Onboarding typically includes a discovery call, access to the required accounts or assets, a written scope, and a kickoff checklist. We confirm communication channels, review cycles, and reporting format before production starts.'],
         ['q' => 'How long has SolqamTech been doing this work?', 'a' => 'SolqamTech has 8+ years of experience, 500+ completed projects, and 750+ customers. Each new brief still gets a written scope. Past volume does not guarantee rankings, sales, or approval outcomes.'],
+        ['q' => 'Can we sit in a live class, not only a client brief?', 'a' => 'Yes. SolqamTech Institute is on this same site. Register as a student while admission is open, wait for approval, then enrol in a 4-week course. Live Q&A runs in Pakistan time after admin closes the batch. Instructor accounts stay pending until info@solqamtech.com approves them.'],
     ];
 
     public array $portfolio = [
@@ -326,6 +340,16 @@ class Site extends BaseConfig
     ];
 
     public array $insights = [
+        [
+            'slug'        => 'what-the-institute-desk-is-for',
+            'title'       => 'What the SolqamTech Institute Desk Is For',
+            'excerpt'     => 'The Institute is a four-week beginner school on the same site as the agency. It is not a job placement promise.',
+            'date'        => '2026-12-01',
+            'category'    => 'Institute',
+            'read'        => '5 min read',
+            'related'     => ['website-technology'],
+            'body'        => '<p>SolqamTech Institute sits on solqamtech.com next to the agency desk. It is a beginner school: six published courses, four weeks each, with live Q&amp;A in a classroom on this site. Admission is opened and closed by admin. Students and instructors can register while admission is open, then wait for approval before the desk unlocks.</p><p>The six desks are Freelancing Basics, Graphic Design, Video Editing, E-commerce (eBay, Amazon, Shopify), AI Tools for Work, and Spoken English. Admin publishes courses and class times. Instructors run the live room. Students enrol, join around the listed start time, submit weekly briefs, and can receive a certificate only after the final brief and 70% of the briefs for that course. That is a record of completed work, not a job, income, or rank guarantee.</p><h2>How to start from the public site</h2><p>Open the Institute catalogue, read a course, and register if admission is open. If you already have an account, sign in. WhatsApp +92 309 7896666 or visit Office#4, Qasim Arcade, G-13/4, Islamabad by appointment if you need the office to confirm a term. Live rooms stay closed while admission is open so enrolment can finish before class starts.</p>',
+        ],
         [
             'slug'        => 'website-structure-that-supports-inquiries',
             'title'       => 'Website Structure That Supports Inquiries',

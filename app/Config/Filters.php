@@ -34,7 +34,8 @@ class Filters extends BaseFilters
         'cors'          => Cors::class,
         'forcehttps'    => ForceHTTPS::class,
         'pagecache'     => PageCache::class,
-        'performance'   => PerformanceMetrics::class,
+        'performance'    => PerformanceMetrics::class,
+        'instituteAuth'  => \App\Filters\InstituteAuthFilter::class,
     ];
 
     /**
@@ -53,10 +54,9 @@ class Filters extends BaseFilters
     public array $required = [
         'before' => [
             'forcehttps', // Force Global Secure Requests
-            'pagecache',  // Web Page Caching
+            // pagecache off: public pages embed CSRF forms; full-page cache would serve stale tokens
         ],
         'after' => [
-            'pagecache',   // Web Page Caching
             'performance', // Performance Metrics
         ],
     ];

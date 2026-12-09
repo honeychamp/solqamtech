@@ -17,7 +17,7 @@ abstract class BaseController extends Controller
     public function initController(RequestInterface $request, ResponseInterface $response, LoggerInterface $logger)
     {
         parent::initController($request, $response, $logger);
-        $this->site = apply_site_locale(config(Site::class));
+        $this->site = site_config();
     }
 
     protected function render(string $view, array $data = []): string
