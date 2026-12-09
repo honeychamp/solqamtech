@@ -134,3 +134,11 @@ _modules/*
 
 /results/
 /phpunit.xml
+
+#-------------------------
+# Local deploy duplicates / artifacts
+#-------------------------
+/_deploy/
+/solqam-deploy.zip
+/writable/_live_err.log
+/writable/*.log
